@@ -225,12 +225,13 @@ priv fn edges_with(s: Engine, is_a: bool) -> view Edges { if is_a { s.xa.edges }
 /// The contact of two segments. Each contact point gives a section of both lines.
 priv fn meet_segments(mut p: Progress, mut found: Vec<Section>, s: Engine, is_u_a: bool, u: Segment, is_v_a: bool, v: Segment)
 fails { NonFinite, RelateError } {
-    let c = contacts(
-        edges_with(s, is_u_a).points[u.at],
-        edges_with(s, is_u_a).points[u.at + 1],
-        edges_with(s, is_v_a).points[v.at],
-        edges_with(s, is_v_a).points[v.at + 1],
-    )?
+    let p1 = edges_with(s, is_u_a).points[u.at]
+    let p2 = edges_with(s, is_u_a).points[u.at + 1]
+    let q1 = edges_with(s, is_v_a).points[v.at]
+    let q2 = edges_with(s, is_v_a).points[v.at + 1]
+    // [[meeting]] has the same test first, but most pairs end here, and this saves the call.
+    if !boxes_meet(p1, p2, q1, q2) { return }
+    let c = contacts(p1, p2, q1, q2)?
     for k in 0..c.count {
         let q = c.points[k]
         if !c.is_proper && !(owns(edges_with(s, is_u_a), u, q) && owns(edges_with(s, is_v_a), v, q)) { continue }
