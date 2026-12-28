@@ -7,4 +7,5 @@
 - [x] The tests of `parity/linux.sh` on a real Intel processor and on arm64 Linux (`results/phase5.md`)
 - [x] Phase 4: prepared geometries, vectors, threads, and tables against GEOS, Rust `geo` and Zen C (`results/phase4.md`)
 - [x] Phase 5: docs, examples, explainer page (`results/phase5.md`)
+- [x] Phase 6: less work per call, a join and `contains_point` (`results/phase6.md`)
 - [ ] Publish `docs/index.html` as a private Artifact (needs `/add-dir` for this folder)

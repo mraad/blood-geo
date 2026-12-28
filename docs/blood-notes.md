@@ -26,5 +26,7 @@ lost error detail (#8842) and changes to the result of a call (#2712).
   24 bytes and 46 % at 100,000, on random data. Up to 1,000 it is as fast or faster.
 - **`--pgo use=` needs one merged file**, not the folder that `--pgo generate=` fills: `xcrun llvm-profdata merge -o p.profdata prof/*.profraw`. It made the
   benchmark about 5 % faster. The profile gets old when the code changes, so the build here doesn't use it.
+- **Windows works**, although Blood calls it experimental: check, tests, builds and answers, without a change in the code. It needs the Visual Studio
+  Build Tools, and Clang and `lld-link` on the `PATH`.
 - **Version 0.0.26** passes `check`, `lint`, the unit tests and the examples of this project without a change. The pin is still 0.0.25.
 - **`blood profile --sample` shows 5 functions.** `--folded FILE` writes all stacks.
