@@ -1,0 +1,118 @@
+/// The edges of one geometry with what finds them: by box, by vertex and by height.
+namespace geo
+
+priv struct Index {
+    priv edges: Edges,
+    /// Over the chains of the edges.
+    priv tree: Tree,
+    priv vertices: VertexTable,
+    /// Only for a prepared geometry.
+    priv slabs: Slabs,
+}
+
+/// The edges alone. The caller adds the other parts when they are needed.
+priv fn index_of_edges(move edges: Edges) -> Index {
+    Index {
+        edges,
+        tree: Tree { nodes: [], leaf_count: 0 },
+        vertices: VertexTable { slots: [] },
+        slabs: Slabs { edges: [], starts: [], y0: 0.0, scale: 0.0 },
+    }
+}
+
+/// Whether [[edges_of]] with this box has the chain. A prepared geometry has all chains. The envelope of a polygon is that of its
+/// shell, and a hole can lie outside it.
+priv fn is_in_play(g: Geom, e: Edges, c: Chain, box: Rect) -> bool {
+    rects_meet(c.envelope, box) && rects_meet(g.elems[e.paths[c.path].elem].envelope, box)
+}
+
+/// An edge of ring `ring`, from point `end - 1` to point `end` of [[Geom]].
+@derive(Copy)
+priv struct RingEdge { priv ring: u64, priv end: u64 }
+
+/// The edges of the polygons by height, for a ray to the right. Slab `k` has the edges `starts[k]..starts[k + 1]`, ring by
+/// ring. An edge is in each slab that it reaches.
+priv struct Slabs {
+    priv edges: Vec<RingEdge>,
+    priv starts: Vec<u64>,
+    priv y0: f64,
+    /// Slabs per unit of height.
+    priv scale: f64,
+}
+
+/// The slab of a height. It never falls when `y` rises, so an edge that reaches `y` is in the slab of `y`.
+priv fn slab_at(t: Slabs, y: f64) -> u64 {
+    let last = t.starts.len() - 2
+    let k = (y - t.y0) * t.scale
+    if !(k > 0.0) { 0 } else if k >= last.to_f64() { last } else { k.to_u64() }
+}
+
+priv fn ring_edges(g: Geom) -> Vec<RingEdge> {
+    let out: Vec<RingEdge> = Vec.with_capacity(g.xs.len())
+    for i in 0..g.elems.len() {
+        if g.elems[i].kind != .Polygon { continue }
+        let from = g.elems[i].first_ring
+        for r in from..from + g.elems[i].ring_count {
+            for k in 1..g.rings[r].count { out.push(RingEdge { ring: r, end: g.rings[r].first + k }) }
+        }
+    }
+    out
+}
+
+/// The number of slabs is such that they hold about 8 times the edges at most.
+priv fn slabs_of(g: Geom) -> Slabs {
+    let all = ring_edges(g)
+    let rise = 0.0
+    for e in all { rise += (g.ys[e.end] - g.ys[e.end - 1]).abs() }
+    let y0 = g.elems[0].envelope.y0
+    let height = g.elems[0].envelope.y1 - y0
+    let n = all.len().to_f64()
+    let count = if rise > 0.0 { std.num.clamp(7.0 * n * (height / rise), 1.0, n).to_u64() } else { 1 }
+    let t = Slabs {
+        edges: [],
+        starts: Vec.filled<u64>(count + 1, 0),
+        y0,
+        scale: if height > 0.0 { count.to_f64() / height } else { 0.0 },
+    }
+    // Count the edges of each slab, and then put them in their place.
+    let ranges: Vec<(u64, u64)> = Vec.with_capacity(all.len())
+    for e in all {
+        let a = slab_at(t, g.ys[e.end - 1])
+        let b = slab_at(t, g.ys[e.end])
+        ranges.push((std.num.min(a, b), std.num.max(a, b)))
+    }
+    for (lo, hi) in ranges { for k in lo..hi + 1 { t.starts[k + 1] += 1 } }
+    for k in 0..count { t.starts[k + 1] += t.starts[k] }
+    t.edges = Vec.filled<RingEdge>(t.starts[count], RingEdge { ring: 0, end: 0 })
+    let next = t.starts.clone()
+    for i in 0..all.len() {
+        let (lo, hi) = ranges[i]
+        for k in lo..hi + 1 {
+            t.edges[next[k]] = all[i]
+            next[k] += 1
+        }
+    }
+    t
+}
+
+/// [[locate_in_ring]] with only the edges at the height of `q`.
+priv fn locate_in_slab(g: Geom, t: Slabs, ring: u64, q: Point) -> Location fails { NonFinite } {
+    let k = slab_at(t, q.y)
+    let edges = t.edges[t.starts[k]..t.starts[k + 1]]
+    let lo: u64 = 0
+    let hi = edges.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if edges[mid].ring < ring { lo = mid + 1 } else { hi = mid }
+    }
+    let is_odd = false
+    for e in edges[lo..] {
+        if e.ring != ring { break }
+        match ray_step(q, point_at(g, e.end - 1), point_at(g, e.end))? {
+            .On => { return .Boundary }
+            .Cross => { is_odd = !is_odd }
+            .Miss => {}
+        }
+    }
+    if is_odd { .Interior } else { .Exterior }
+}

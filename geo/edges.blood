@@ -15,6 +15,8 @@ priv struct Path {
     priv polygonal: Option<u64>,
     priv is_area: bool,
     priv is_closed: bool,
+    /// The points are in the reverse order of the ring in [[Geom]].
+    priv is_turned: bool,
 }
 
 /// The segment from point `at` to the next one.
@@ -87,7 +89,7 @@ priv fn edges_of(g: Geom, side: u64, box: Rect) -> Edges fails { NonFinite } {
             let r = g.elems[i].first_ring + k
             if g.rings[r].count == 0 || (is_area && !rects_meet(box, g.rings[r].envelope)) { continue }
             let first = e.points.len()
-            push_ring(mut e.points, g, r, is_area, k == 0)?
+            let is_turned = push_ring(mut e.points, g, r, is_area, k == 0)?
             let last = e.points.len() - 1
             let is_closed = same(e.points[first], e.points[last])
             e.paths.push(Path {
@@ -98,6 +100,7 @@ priv fn edges_of(g: Geom, side: u64, box: Rect) -> Edges fails { NonFinite } {
                 polygonal,
                 is_area,
                 is_closed,
+                is_turned,
             })
             let path = e.paths.len() - 1
             add_chains(mut e, path, first, box)
@@ -155,7 +158,7 @@ priv fn chain_tree(e: Edges) -> Tree { tree_over([c.envelope for c in e.chains])
 @derive(Copy)
 priv struct Near { priv segment: Segment, priv chain: u64 }
 
-/// Finds the segments with `q` in their box, below node `n`.
+/// Finds the segments with `q` in their box, below node `n`. A path with one point gives a segment without an end.
 priv fn find_near(e: Edges, t: Tree, n: u64, q: Point, mut out: Vec<Near>) {
     let node = t.nodes[n]
     if !rect_has(node.envelope, q) { return }
@@ -164,7 +167,11 @@ priv fn find_near(e: Edges, t: Tree, n: u64, q: Point, mut out: Vec<Near>) {
         return
     }
     let c = e.chains[node.first]
-    if c.first < c.last { find_near_in_chain(e, node.first, c.first, c.last, q, mut out) }
+    if c.first < c.last {
+        find_near_in_chain(e, node.first, c.first, c.last, q, mut out)
+    } else {
+        out.push(Near { segment: Segment { path: c.path, at: c.first }, chain: node.first })
+    }
 }
 
 priv fn find_near_in_chain(e: Edges, chain: u64, i: u64, j: u64, q: Point, mut out: Vec<Near>) {

@@ -1,9 +1,11 @@
-/// `parity run < cases > results`: asks `geo` every question about each pair. `../rattle-geo/parity/oracle.c` describes both
+/// `parity run < cases > results`: asks `geo` every question about each pair, plain and prepared. `../rattle-geo/parity/oracle.c` describes both
 /// formats and has the answers of GEOS.
 namespace parity
 
 priv const ERROR: u32 = 2
 priv const MATRIX: u32 = 16
+/// A prepared geometry gives another answer than the plain one. The judge has no such code, so it is a mismatch.
+priv const NOT_EQUAL: u32 = 15
 
 /// The patterns of `oracle.c`. The last three are short, have a bad symbol, and have lower-case symbols.
 priv const PATTERNS: [str; 10] = [
@@ -83,14 +85,30 @@ priv fn build(b: [u8], mut at: u64, mut to: geo.Builder) fails { geo.Error } {
     to.end()?
 }
 
-priv fn geometry_at(b: [u8], from: u64) -> geo.Geom fails { geo.Error } {
+priv fn prepared_at(b: [u8], from: u64) -> geo.Prepared fails { geo.Error } {
     let at = from
     let to = geo.Builder.new()
     build(b, mut at, mut to)?
-    geo.Builder.finish(move to)?
+    geo.Geom.prepare(geo.Builder.finish(move to)?)
 }
 
 priv fn ask(a: geo.Geom, b: geo.Geom, k: u64) -> bool fails { geo.RelateError } {
+    match k {
+        0 => a.intersects(b)?,
+        1 => a.disjoint(b)?,
+        2 => a.equals(b)?,
+        3 => a.touches(b)?,
+        4 => a.crosses(b)?,
+        5 => a.within(b)?,
+        6 => a.contains(b)?,
+        7 => a.overlaps(b)?,
+        8 => a.covers(b)?,
+        9 => a.covered_by(b)?,
+        _ => a.relates_as(b, PATTERNS[k - 11])?,
+    }
+}
+
+priv fn ask_prepared(a: geo.Prepared, b: geo.Geom, k: u64) -> bool fails { geo.RelateError } {
     match k {
         0 => a.intersects(b)?,
         1 => a.disjoint(b)?,
@@ -115,17 +133,24 @@ priv fn matrix_code(m: str) -> u32 {
     MATRIX + code
 }
 
-priv fn answer(a: geo.Geom, b: geo.Geom, k: u64) -> u32 {
-    if k == 10 {
-        return match try a.relate(b) {
-            .Ok(m) => matrix_code(m),
-            .Err(_) => ERROR,
-        }
-    }
-    match try ask(a, b, k) {
+priv fn code_of(r: Result<bool, geo.RelateError>) -> u32 {
+    match r {
         .Ok(is_true) => if is_true { 1 } else { 0 },
         .Err(_) => ERROR,
     }
+}
+
+priv fn code_of_matrix(r: Result<str, geo.RelateError>) -> u32 {
+    match r {
+        .Ok(m) => matrix_code(m),
+        .Err(_) => ERROR,
+    }
+}
+
+priv fn answer(a: geo.Prepared, b: geo.Geom, k: u64) -> u32 {
+    let plain = if k == 10 { code_of_matrix(try a.geom().relate(b)) } else { code_of(try ask(a.geom(), b, k)) }
+    let prepared = if k == 10 { code_of_matrix(try a.relate(b)) } else { code_of(try ask_prepared(a, b, k)) }
+    if plain == prepared { plain } else { NOT_EQUAL }
 }
 
 /// 21 answers for (A, B), and then 21 for (B, A), for each case.
@@ -138,12 +163,12 @@ priv fn relate_all(b: [u8], mut out: std.bytes.Bytes) fails { BadInput } {
         let middle = at
         skip(b, mut at)?
         // GEOS refuses the same geometries.
-        let first = try geometry_at(b, from)
-        let second = try geometry_at(b, middle)
+        let first = try prepared_at(b, from)
+        let second = try prepared_at(b, middle)
         for is_turned in [false, true] {
             for k in 0..21 {
                 let r = if first is .Ok(x) && second is .Ok(y) {
-                    if is_turned { answer(y, x, k) } else { answer(x, y, k) }
+                    if is_turned { answer(y, x.geom(), k) } else { answer(x, y.geom(), k) }
                 } else {
                     ERROR
                 }

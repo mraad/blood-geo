@@ -16,8 +16,8 @@ priv fn is_rectangle(g: Geom) -> bool {
     true
 }
 
-/// Whether the rectangle `g` and the geometry `o` have a point in common.
-priv fn rectangle_meets(g: Geom, o: Geom) -> bool fails { NonFinite } {
+/// Whether the rectangle `g` and the geometry `o` have a point in common. `index`: that of `o`, if it is prepared.
+priv fn rectangle_meets(g: Geom, o: Geom, index: Option<Index>) -> bool fails { NonFinite } {
     let b = g.elems[0].envelope
     if !rects_meet(b, o.elems[0].envelope) { return false }
     // From the envelopes alone: the element is inside, or it goes from side to side.
@@ -30,10 +30,11 @@ priv fn rectangle_meets(g: Geom, o: Geom) -> bool fails { NonFinite } {
     for i in 0..o.elems.len() {
         if o.elems[i].kind != .Polygon || !rects_meet(b, o.elems[i].envelope) { continue }
         for k in 0..4 {
-            if locate_in_polygon(o, i, point_at(g, k))? != .Exterior { return true }
+            if locate_in_polygon(o, index, i, point_at(g, k))? != .Exterior { return true }
         }
     }
     // An edge meets an edge.
+    if index is .Some(x) { return !x.tree.nodes.is_empty() && rectangle_meets_below(g, o, x, x.tree.nodes.len() - 1)? }
     for i in 0..o.elems.len() {
         let kind = o.elems[i].kind
         if kind == .Point || kind.is_container() || !rects_meet(b, o.elems[i].envelope) { continue }
@@ -45,6 +46,32 @@ priv fn rectangle_meets(g: Geom, o: Geom) -> bool fails { NonFinite } {
                     if !(m is .Apart) { return true }
                 }
             }
+        }
+    }
+    false
+}
+
+/// Whether an edge of the rectangle `g` meets an edge below node `n`.
+priv fn rectangle_meets_below(g: Geom, o: Geom, x: Index, n: u64) -> bool fails { NonFinite } {
+    let b = g.elems[0].envelope
+    let node = x.tree.nodes[n]
+    if !rects_meet(b, node.envelope) { return false }
+    if !node.is_leaf {
+        for k in node.first..node.end { if rectangle_meets_below(g, o, x, k)? { return true } }
+        return false
+    }
+    let c = x.edges.chains[node.first]
+    if !is_in_play(o, x.edges, c, b) { return false }
+    let is_turned = x.edges.paths[c.path].is_turned
+    for j in c.first..std.num.max(c.last, c.first + 1) {
+        let p = x.edges.points[j]
+        let q = if c.first == c.last { p } else { x.edges.points[j + 1] }
+        if !boxes_meet(p, q, Point { x: b.x0, y: b.y0 }, Point { x: b.x1, y: b.y1 }) { continue }
+        // In the direction of the input, as without the index.
+        let from = if is_turned { q } else { p }
+        let to = if is_turned { p } else { q }
+        for k in 1..5 {
+            if !(meeting(point_at(g, k - 1), point_at(g, k), from, to)? is .Apart) { return true }
         }
     }
     false

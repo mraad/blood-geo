@@ -27,6 +27,8 @@ priv struct Side {
     priv points: PointSet,
     /// Line ends. In `sorted`, only those that end an odd number of lines.
     priv ends: PointSet,
+    /// Only for a prepared geometry.
+    priv index: Option<Index>,
 }
 
 priv fn is_line(k: Kind) -> bool { k == .Line || k == .LinearRing }
@@ -91,7 +93,7 @@ priv fn side_of(g: Geom, is_finite: bool) -> Side {
         0
     }
     let ends = if has_lines { ends_of(g, is_finite) } else { no_points() }
-    Side { dim, real_dim, has_points, has_lines, has_areas, polygonal_count, is_finite, points: no_points(), ends }
+    Side { dim, real_dim, has_points, has_lines, has_areas, polygonal_count, is_finite, points: no_points(), ends, index: .None }
 }
 
 priv fn no_points() -> PointSet { PointSet { sorted: [], tree: gnu_set() } }
@@ -272,12 +274,18 @@ priv fn block_parity(q: Point, xs: [f64], ys: [f64]) -> Option<bool> {
 }
 
 /// Location in element `i`, a polygon.
-priv fn locate_in_polygon(g: Geom, i: u64, q: Point) -> Location fails { NonFinite } {
+priv fn locate_in_polygon(g: Geom, index: Option<Index>, i: u64, q: Point) -> Location fails { NonFinite } {
     if g.elems[i].is_empty || !rect_has(g.elems[i].envelope, q) { return .Exterior }
     let shell = g.elems[i].first_ring
     for r in shell..shell + g.elems[i].ring_count {
         let ring = g.rings[r]
         if r > shell && !rect_has(ring.envelope, q) { continue }
+        if index is .Some(x) {
+            let l = locate_in_slab(g, x.slabs, r, q)?
+            if l == .Boundary { return .Boundary }
+            if (l == .Interior) == (r > shell) { return .Exterior }
+            continue
+        }
         let past = ring.first + ring.count
         let xs = g.xs[ring.first..past]
         let ys = g.ys[ring.first..past]
@@ -290,19 +298,19 @@ priv fn locate_in_polygon(g: Geom, i: u64, q: Point) -> Location fails { NonFini
 }
 
 /// Location in element `i`, a polygon or a multipolygon. The first member that has the point wins.
-priv fn locate_in_polygonal(g: Geom, i: u64, q: Point) -> Location fails { NonFinite } {
-    if g.elems[i].kind == .Polygon { return locate_in_polygon(g, i, q)? }
+priv fn locate_in_polygonal(g: Geom, index: Option<Index>, i: u64, q: Point) -> Location fails { NonFinite } {
+    if g.elems[i].kind == .Polygon { return locate_in_polygon(g, index, i, q)? }
     if !rect_has(g.elems[i].envelope, q) { return .Exterior }
     for k in i + 1..g.elems[i].end {
-        let l = locate_in_polygon(g, k, q)?
+        let l = locate_in_polygon(g, index, k, q)?
         if l != .Exterior { return l }
     }
     .Exterior
 }
 
 /// Adds ring `r` to `to` without repeated points. Shells are turned clockwise and holes counter-clockwise, so the interior
-/// is always on the right.
-priv fn push_ring(mut to: Vec<Point>, g: Geom, r: u64, is_area: bool, is_shell: bool) fails { NonFinite } {
+/// is always on the right. True if the ring is turned.
+priv fn push_ring(mut to: Vec<Point>, g: Geom, r: u64, is_area: bool, is_shell: bool) -> bool fails { NonFinite } {
     let ring = g.rings[r]
     let first = to.len()
     for i in ring.first..ring.first + ring.count { to.push(point_at(g, i)) }
@@ -315,7 +323,7 @@ priv fn push_ring(mut to: Vec<Point>, g: Geom, r: u64, is_area: bool, is_shell: 
         n += 1
     }
     to.truncate(n)
-    if !is_turned { return }
+    if !is_turned { return false }
     let i = first
     let j = to.len() - 1
     while i < j {
@@ -325,6 +333,7 @@ priv fn push_ring(mut to: Vec<Point>, g: Geom, r: u64, is_area: bool, is_shell: 
         i += 1
         j -= 1
     }
+    true
 }
 
 /// Location of a point on the edges of several polygons: interior if their union leaves no gap around the point, or else
@@ -339,7 +348,7 @@ priv fn locate_on_shared_edges(g: Geom, s: Side, q: Point) -> Location fails { N
             // A ring with its envelope away from q gives no section, but it can give an error.
             if g.is_finite && !rect_has(g.rings[r].envelope, q) { continue }
             ring.clear()
-            push_ring(mut ring, g, r, true, r == shell)?
+            let _ = push_ring(mut ring, g, r, true, r == shell)?
             let last = std.num.max(ring.len(), 1) - 1
             for k in 0..last {
                 let a = ring[k]
@@ -384,7 +393,7 @@ fails { NonFinite, RelateError } {
     let on_edge: u64 = 0
     for i in 0..g.elems.len() {
         if g.elems[i].is_empty || !is_polygonal(g, i) { continue }
-        let l: Location = if own == .Some(i) { .Boundary } else { locate_in_polygonal(g, i, q)? }
+        let l: Location = if own == .Some(i) { .Boundary } else { locate_in_polygonal(g, s.index, i, q)? }
         if l == .Interior { return .Interior }
         if l == .Boundary { on_edge += 1 }
     }
@@ -404,6 +413,18 @@ priv fn is_on_line(g: Geom, i: u64, q: Point) -> bool fails { NonFinite } {
     false
 }
 
+priv fn is_on_indexed_line(x: Index, q: Point) -> bool fails { NonFinite } {
+    let near: Vec<Near> = []
+    find_near(x.edges, x.tree, x.tree.nodes.len() - 1, q, mut near)
+    for u in near {
+        let l = x.edges.paths[u.segment.path]
+        if l.is_area { continue }
+        let a = x.edges.points[u.segment.at]
+        if if l.count == 1 { same(q, a) } else { is_on_segment(q, a, x.edges.points[u.segment.at + 1])? } { return true }
+    }
+    false
+}
+
 /// The place of `q`. Areas win over lines, and lines over points. `is_node` says that `q` is a vertex or a crossing of this
 /// geometry, so a test for "on a line" isn't needed.
 priv fn locate(g: Geom, s: Side, q: Point, is_node: bool, own: Option<u64>) -> Place
@@ -418,9 +439,13 @@ fails { NonFinite, RelateError } {
     if s.has_lines {
         if is_end(s, q) { return Place { location: .Boundary, dim: 1 } }
         if is_node { return Place { location: .Interior, dim: 1 } }
-        for i in 0..g.elems.len() {
-            if is_line(g.elems[i].kind) && !g.elems[i].is_empty && is_on_line(g, i, q)? {
-                return Place { location: .Interior, dim: 1 }
+        if s.index is .Some(x) {
+            if is_on_indexed_line(x, q)? { return Place { location: .Interior, dim: 1 } }
+        } else {
+            for i in 0..g.elems.len() {
+                if is_line(g.elems[i].kind) && !g.elems[i].is_empty && is_on_line(g, i, q)? {
+                    return Place { location: .Interior, dim: 1 }
+                }
             }
         }
     }

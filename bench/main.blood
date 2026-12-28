@@ -110,6 +110,27 @@ priv fn many(op: Op, xs: [geo.Geom], ys: [geo.Geom]) -> u64 fails { geo.RelateEr
     s
 }
 
+priv fn ask_prepared(op: Op, a: geo.Prepared, b: geo.Geom) -> u64 fails { geo.RelateError } {
+    let is_true = match op {
+        .Intersects => a.intersects(b)?,
+        .Contains => a.contains(b)?,
+        .Touches => a.touches(b)?,
+        .Crosses => a.crosses(b)?,
+        .Relate => { return code_of(a.relate(b)?) }
+    }
+    if is_true { 1 } else { 0 }
+}
+
+/// [[many]] with preparation. The time includes it, and a copy of the polygon.
+priv fn many_prepared(op: Op, xs: [geo.Geom], ys: [geo.Geom]) -> u64 fails { geo.RelateError } {
+    let s: u64 = 0
+    for i in 0..MANY {
+        let p = geo.Geom.prepare(xs[i].clone())
+        for k in i * SMALL..(i + 1) * SMALL { s += ask_prepared(op, p, ys[k])? }
+    }
+    s
+}
+
 pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.Overflow, geo.Error, geo.RelateError, BadInput } {
     provide { std.sys.Host } {
         let args = std.os.args()
@@ -132,7 +153,11 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.Overflow, geo.Er
         }
         for op in [Op.Intersects, .Crosses, .Relate] { time("line-polygon", op, v, n, reps) { pairs(op, lines, a)? }? }
         time("polygon-points", .Contains, v, MANY * SMALL, reps) { many(.Contains, a, points)? }?
+        time("polygon-points prepared", .Contains, v, MANY * SMALL, reps) { many_prepared(.Contains, a, points)? }?
         time("polygon-small", .Intersects, v, MANY * SMALL, reps) { many(.Intersects, a, small)? }?
+        for op in [Op.Intersects, .Contains, .Relate] {
+            time("polygon-small prepared", op, v, MANY * SMALL, reps) { many_prepared(op, a, small)? }?
+        }
         0
     }
 }

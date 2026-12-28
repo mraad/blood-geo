@@ -5,20 +5,22 @@
 /// from end points and vertices. There is no topology graph, so invalid geometries are no problem.
 namespace geo
 
-/// A and B, their edges in play, and the nodes found so far.
+/// A and B, and their edges in play. A prepared geometry is shared, so nothing here changes.
 priv struct Engine {
-    priv a: Side,
-    priv b: Side,
-    priv ea: Edges,
-    priv eb: Edges,
-    /// The sections of all nodes. Each contact adds two with the same point.
-    priv sections: Vec<Section>,
+    priv ga: view Geom,
+    priv gb: view Geom,
+    priv a: view Side,
+    priv b: view Side,
+    priv xa: view Index,
+    priv xb: view Index,
+    /// The common box. GEOS ignores all edges outside it.
+    priv box: Rect,
 }
 
 /// The cells that follow from the dimensions alone.
-priv fn raise_dimensions(mut p: Progress, s: Engine) fails { RelateError } {
-    let da = s.a.real_dim
-    let db = s.b.real_dim
+priv fn raise_dimensions(mut p: Progress, a: Side, b: Side) fails { RelateError } {
+    let da = a.real_dim
+    let db = b.real_dim
     if da >= 0 && db >= 0 {
         if da == db { return }
         // The geometry of higher dimension always has a part outside the other.
@@ -28,8 +30,8 @@ priv fn raise_dimensions(mut p: Progress, s: Engine) fails { RelateError } {
         if high == 2 && std.num.min(da, db) == 0 { raise(mut p, is_a_low, .Exterior, .Boundary, 1)? }
         return
     }
-    if da >= 0 { raise_alone(mut p, s.a, true)? }
-    if db >= 0 { raise_alone(mut p, s.b, false)? }
+    if da >= 0 { raise_alone(mut p, a, true)? }
+    if db >= 0 { raise_alone(mut p, b, false)? }
 }
 
 /// The cells of a geometry whose partner is empty.
@@ -43,9 +45,7 @@ priv fn raise_alone(mut p: Progress, s: Side, is_a: bool) fails { RelateError } 
 }
 
 /// Both geometries are sets of points: compare the sorted lists.
-priv fn points_on_points(mut p: Progress, ga: Geom, gb: Geom, is_finite: bool) fails { RelateError } {
-    let a = points_of(ga, is_finite, true)
-    let b = points_of(gb, is_finite, true)
+priv fn points_on_points(mut p: Progress, a: PointSet, b: PointSet, is_finite: bool) fails { RelateError } {
     if !is_finite { return sets_on_sets(mut p, a.tree, b.tree)? }
     let na = a.sorted.len()
     let nb = b.sorted.len()
@@ -220,10 +220,10 @@ priv fn contacts(p1: Point, p2: Point, q1: Point, q2: Point) -> Contacts fails {
 @derive(Copy)
 priv struct ChainOf { priv is_a: bool, priv index: u64 }
 
-priv fn edges_with(s: Engine, is_a: bool) -> view Edges { if is_a { s.ea } else { s.eb } }
+priv fn edges_with(s: Engine, is_a: bool) -> view Edges { if is_a { s.xa.edges } else { s.xb.edges } }
 
 /// The contact of two segments. Each contact point gives a section of both lines.
-priv fn meet_segments(mut p: Progress, mut s: Engine, ga: Geom, gb: Geom, is_u_a: bool, u: Segment, is_v_a: bool, v: Segment)
+priv fn meet_segments(mut p: Progress, mut found: Vec<Section>, s: Engine, is_u_a: bool, u: Segment, is_v_a: bool, v: Segment)
 fails { NonFinite, RelateError } {
     let c = contacts(
         edges_with(s, is_u_a).points[u.at],
@@ -240,12 +240,12 @@ fails { NonFinite, RelateError } {
         let polygonal_y = y.polygonal
         let is_crossing = x.side != y.side && x.is_area && y.is_area
             && ((!x.is_vertex && !y.is_vertex) || do_cross(x, y)?)
-        s.sections.push(move x)
-        s.sections.push(move y)
+        found.push(move x)
+        found.push(move y)
         if is_u_a == is_v_a { continue }
         if is_crossing { raise(mut p, true, .Interior, .Interior, 2)? }
-        let la = locate(ga, s.a, q, true, polygonal_x)?.location
-        let lb = locate(gb, s.b, q, true, polygonal_y)?.location
+        let la = locate(s.ga, s.a, q, true, polygonal_x)?.location
+        let lb = locate(s.gb, s.b, q, true, polygonal_y)?.location
         raise(mut p, true, la, lb, 0)?
     }
 }
@@ -253,9 +253,8 @@ fails { NonFinite, RelateError } {
 /// The contacts of the parts `a0..=a1` and `b0..=b1` of two chains.
 priv fn meet_chains(
     mut p: Progress,
-    mut s: Engine,
-    ga: Geom,
-    gb: Geom,
+    mut found: Vec<Section>,
+    s: Engine,
     u: ChainOf,
     a0: u64,
     a1: u64,
@@ -266,7 +265,7 @@ priv fn meet_chains(
     if a1 - a0 == 1 && b1 - b0 == 1 {
         let us = Segment { path: edges_with(s, u.is_a).chains[u.index].path, at: a0 }
         let vs = Segment { path: edges_with(s, v.is_a).chains[v.index].path, at: b0 }
-        return meet_segments(mut p, mut s, ga, gb, u.is_a, us, v.is_a, vs)?
+        return meet_segments(mut p, mut found, s, u.is_a, us, v.is_a, vs)?
     }
     if !boxes_meet(
         edges_with(s, u.is_a).points[a0],
@@ -277,36 +276,37 @@ priv fn meet_chains(
     let am = (a0 + a1) / 2
     let bm = (b0 + b1) / 2
     if a0 < am {
-        if b0 < bm { meet_chains(mut p, mut s, ga, gb, u, a0, am, v, b0, bm)? }
-        if bm < b1 { meet_chains(mut p, mut s, ga, gb, u, a0, am, v, bm, b1)? }
+        if b0 < bm { meet_chains(mut p, mut found, s, u, a0, am, v, b0, bm)? }
+        if bm < b1 { meet_chains(mut p, mut found, s, u, a0, am, v, bm, b1)? }
     }
     if am == a1 { return }
-    if b0 < bm { meet_chains(mut p, mut s, ga, gb, u, am, a1, v, b0, bm)? }
-    if bm < b1 { meet_chains(mut p, mut s, ga, gb, u, am, a1, v, bm, b1)? }
+    if b0 < bm { meet_chains(mut p, mut found, s, u, am, a1, v, b0, bm)? }
+    if bm < b1 { meet_chains(mut p, mut found, s, u, am, a1, v, bm, b1)? }
 }
 
 /// Compares chain `u` with the chains in the tree below node `n`, but only with leaves from `from` on. The first items of the
 /// tree are the chains of A, and the rest are those of B. False if the answer is known.
-priv fn query_chains(mut p: Progress, mut s: Engine, ga: Geom, gb: Geom, t: Tree, u: ChainOf, from: u64, n: u64) -> bool
+priv fn query_chains(mut p: Progress, mut found: Vec<Section>, s: Engine, t: Tree, u: ChainOf, from: u64, n: u64) -> bool
 fails { NonFinite, RelateError } {
     let c = edges_with(s, u.is_a).chains[u.index]
     let node = t.nodes[n]
     if !rects_meet(node.envelope, c.envelope) { return true }
     if !node.is_leaf {
         for k in node.first..node.end {
-            if !query_chains(mut p, mut s, ga, gb, t, u, from, k)? { return false }
+            if !query_chains(mut p, mut found, s, t, u, from, k)? { return false }
         }
         return true
     }
     if n < from { return true }
     // The edge of A comes first. In one geometry it is the order of GEOS.
-    let na = s.ea.chains.len()
+    let na = s.xa.edges.chains.len()
     if node.first < na {
-        let v = s.ea.chains[node.first]
-        meet_chains(mut p, mut s, ga, gb, ChainOf { is_a: true, index: node.first }, v.first, v.last, u, c.first, c.last)?
+        let v = s.xa.edges.chains[node.first]
+        if !is_in_play(s.ga, s.xa.edges, v, s.box) { return true }
+        meet_chains(mut p, mut found, s, ChainOf { is_a: true, index: node.first }, v.first, v.last, u, c.first, c.last)?
     } else {
-        let v = s.eb.chains[node.first - na]
-        meet_chains(mut p, mut s, ga, gb, u, c.first, c.last, ChainOf { is_a: false, index: node.first - na }, v.first, v.last)?
+        let v = s.xb.edges.chains[node.first - na]
+        meet_chains(mut p, mut found, s, u, c.first, c.last, ChainOf { is_a: false, index: node.first - na }, v.first, v.last)?
     }
     p.known is .None
 }
@@ -367,29 +367,31 @@ priv fn needs_noding(g: Geom, s: Side) -> bool {
 /// Adds the sections where edges of one geometry cross in their interiors. Such a point is a node of both geometries if the
 /// other one has a vertex or a crossing there too. False if rounding makes a contact of two edges depend on their order, or
 /// puts it outside their boxes.
-priv fn self_crossings(mut sections: Vec<Section>, e: Edges, t: Tree) -> bool fails { NonFinite } {
-    for i in 0..t.leaf_count {
-        if !cross_tree(mut sections, e, t, t.nodes[i].first, i + 1, t.nodes.len() - 1)? { return false }
+priv fn self_crossings(mut sections: Vec<Section>, g: Geom, x: Index, box: Rect) -> bool fails { NonFinite } {
+    for i in 0..x.tree.leaf_count {
+        if !is_in_play(g, x.edges, x.edges.chains[x.tree.nodes[i].first], box) { continue }
+        if !cross_tree(mut sections, g, x, box, x.tree.nodes[i].first, i + 1, x.tree.nodes.len() - 1)? { return false }
     }
     true
 }
 
 /// Chain `c` with the chains below node `n`, but only with leaves from `from` on.
-priv fn cross_tree(mut sections: Vec<Section>, e: Edges, t: Tree, c: u64, from: u64, n: u64) -> bool
+priv fn cross_tree(mut sections: Vec<Section>, g: Geom, x: Index, box: Rect, c: u64, from: u64, n: u64) -> bool
 fails { NonFinite } {
-    let node = t.nodes[n]
-    let u = e.chains[c]
+    let node = x.tree.nodes[n]
+    let u = x.edges.chains[c]
     if !rects_meet(node.envelope, u.envelope) { return true }
     if !node.is_leaf {
         for k in node.first..node.end {
-            if !cross_tree(mut sections, e, t, c, from, k)? { return false }
+            if !cross_tree(mut sections, g, x, box, c, from, k)? { return false }
         }
         return true
     }
     if n < from { return true }
-    let v = e.chains[node.first]
+    let v = x.edges.chains[node.first]
+    if !is_in_play(g, x.edges, v, box) { return true }
     if u.first == u.last || v.first == v.last { return true }
-    cross_chains(mut sections, e, u.path, u.first, u.last, v.path, v.first, v.last)?
+    cross_chains(mut sections, x.edges, u.path, u.first, u.last, v.path, v.first, v.last)?
 }
 
 priv fn cross_chains(
@@ -437,12 +439,17 @@ priv fn cross_segments(mut sections: Vec<Section>, e: Edges, u: Segment, v: Segm
 
 /// Adds the sections where two edges of one geometry touch at `p`: `p` is a vertex of one of them and it is on the other one.
 /// [[self_crossings]] has found the crossings.
-priv fn add_self_touches(mut group: Vec<Section>, e: Edges, t: Tree, p: Point) fails { NonFinite } {
+priv fn add_self_touches(mut group: Vec<Section>, g: Geom, x: Index, box: Rect, p: Point) fails { NonFinite } {
+    // An edge of one geometry can touch another only at a vertex.
+    let e: view Edges = x.edges
+    if !is_vertex(e, x.vertices, p) { return }
     let near: Vec<Near> = []
-    find_near(e, t, t.nodes.len() - 1, p, mut near)
+    find_near(e, x.tree, x.tree.nodes.len() - 1, p, mut near)
     let n: u64 = 0
     for i in 0..near.len() {
         let u = near[i]
+        let c = e.chains[u.chain]
+        if c.first == c.last || !is_in_play(g, e, c, box) { continue }
         let a = e.points[u.segment.at]
         let b = e.points[u.segment.at + 1]
         if !(same(a, p) || same(b, p) || orientation(a, b, p)? == 0) { continue }
@@ -465,30 +472,28 @@ priv fn add_self_touches(mut group: Vec<Section>, e: Edges, t: Tree, p: Point) f
     }
 }
 
-/// The cells from all nodes. `trees`: the edges of one geometry that meet at a node of both geometries are still to be found.
-priv fn raise_nodes(mut p: Progress, s: Engine, ga: Geom, gb: Geom, trees: Option<(Tree, Tree)>)
+/// The cells from all nodes. `has_self_touches`: the edges of one geometry that meet at a node of both geometries are still to
+/// be found.
+priv fn raise_nodes(mut p: Progress, found: Vec<Section>, s: Engine, has_self_touches: bool)
 fails { NonFinite, RelateError } {
-    if s.sections.is_empty() { return }
     let is_finite = s.a.is_finite
-    let pairs: Vec<Pair> = Vec.with_capacity(s.sections.len() / 2)
-    for i in 0..s.sections.len() / 2 { pairs.push(Pair { at: s.sections[2 * i].at, first: 2 * i }) }
+    // Each contact has added two sections with the same point.
+    let pairs: Vec<Pair> = Vec.with_capacity(found.len() / 2)
+    for i in 0..found.len() / 2 { pairs.push(Pair { at: found[2 * i].at, first: 2 * i }) }
     pairs.sort_by { a, b => compare_points(a.at, b.at) }
-    let va = if trees is .Some(_) { vertex_table(s.ea) } else { VertexTable { slots: [] } }
-    let vb = if trees is .Some(_) { vertex_table(s.eb) } else { VertexTable { slots: [] } }
     let group: Vec<Section> = []
     let i: u64 = 0
     while i < pairs.len() && p.known is .None {
         let q = pairs[i].at
         group.clear()
-        if trees is .Some((ta, tb)) {
-            // An edge of one geometry can touch another only at a vertex.
-            if is_vertex(s.ea, va, q) { add_self_touches(mut group, s.ea, ta, q)? }
-            if is_vertex(s.eb, vb, q) { add_self_touches(mut group, s.eb, tb, q)? }
+        if has_self_touches {
+            add_self_touches(mut group, s.ga, s.xa, s.box, q)?
+            add_self_touches(mut group, s.gb, s.xb, s.box, q)?
         }
         while i < pairs.len() && compare_points(pairs[i].at, q) == .Equal {
             let first = pairs[i].first
-            group.push(s.sections[first].clone())
-            group.push(s.sections[first + 1].clone())
+            group.push(found[first].clone())
+            group.push(found[first + 1].clone())
             i += 1
         }
         if is_finite {
@@ -496,57 +501,85 @@ fails { NonFinite, RelateError } {
         } else {
             group = sorted_as_found(group.view_of())
         }
-        raise_node(mut p, ga, s.a, gb, s.b, group.view_of())?
+        raise_node(mut p, s.ga, s.a, s.gb, s.b, group.view_of())?
     }
 }
 
 /// Finds the nodes where edges meet, then the cells around them. False if the result can depend on the order of the edges: then
 /// start again with `is_in_order`.
-priv fn edges_on_edges(mut p: Progress, mut s: Engine, ga: Geom, gb: Geom, is_in_order: bool) -> bool
+priv fn edges_on_edges(mut p: Progress, ga: Geom, a: Side, gb: Geom, b: Side, is_in_order: bool) -> bool
 fails { NonFinite, RelateError } {
     let ra = ga.elems[0].envelope
     let rb = gb.elems[0].envelope
     if !rects_meet(ra, rb) { return true }
-    // GEOS ignores all edges outside the common box.
     let box = Rect {
         x0: if ra.x0 > rb.x0 { ra.x0 } else { rb.x0 },
         y0: if ra.y0 > rb.y0 { ra.y0 } else { rb.y0 },
         x1: if ra.x1 < rb.x1 { ra.x1 } else { rb.x1 },
         y1: if ra.y1 < rb.y1 { ra.y1 } else { rb.y1 },
     }
-    s.ea = edges_of(ga, 0, box)?
-    s.eb = edges_of(gb, 1, box)?
-    let na = s.ea.chains.len()
-    let nb = s.eb.chains.len()
-    let is_finite = s.a.is_finite
-    let is_noded = needs_self_noding(p) && (needs_noding(ga, s.a) || needs_noding(gb, s.b))
+    let xb = index_of_edges(edges_of(gb, 1, box)?)
+    let is_noded = needs_self_noding(p) && (needs_noding(ga, a) || needs_noding(gb, b))
+    if a.index is .Some(xa) { return meet_by_tree(mut p, ga, a, xa, gb, b, move xb, box, is_noded)? }
+    let xa = index_of_edges(edges_of(ga, 0, box)?)
     if is_noded && is_in_order {
-        let t = tree_over([if i < na { s.ea.chains[i].envelope } else { s.eb.chains[i - na].envelope } for i in 0..na + nb])
-        for i in 0..t.leaf_count {
-            let c = t.nodes[i].first
-            let u = if c < na { ChainOf { is_a: true, index: c } } else { ChainOf { is_a: false, index: c - na } }
-            let _ = query_chains(mut p, mut s, ga, gb, t, u, i + 1, t.nodes.len() - 1)?
-            // GEOS goes on with the next chain after a hit. An infinite point can then still give an error.
-            if p.known.is_some() && is_finite { return true }
-        }
-        if p.known is .None { raise_nodes(mut p, s, ga, gb, .None)? }
+        meet_in_order(mut p, Engine { ga, gb, a, b, xa, xb, box })?
         return true
     }
-    // Nodes of one geometry count only where the other one has a node too.
-    if na == 0 || nb == 0 { return true }
-    let ta = chain_tree(s.ea)
+    if xa.edges.chains.is_empty() || xb.edges.chains.is_empty() { return true }
+    xa.tree = chain_tree(xa.edges)
+    if is_noded { xa.vertices = vertex_table(xa.edges) }
+    meet_by_tree(mut p, ga, a, xa, gb, b, move xb, box, is_noded)?
+}
+
+/// Takes all chains of both geometries in the order of GEOS.
+priv fn meet_in_order(mut p: Progress, s: Engine) fails { NonFinite, RelateError } {
+    let found: Vec<Section> = []
+    let na = s.xa.edges.chains.len()
+    let nb = s.xb.edges.chains.len()
+    let envelopes: Vec<Rect> = Vec.with_capacity(na + nb)
+    for c in s.xa.edges.chains { envelopes.push(c.envelope) }
+    for c in s.xb.edges.chains { envelopes.push(c.envelope) }
+    let t = tree_over(envelopes)
+    for i in 0..t.leaf_count {
+        let c = t.nodes[i].first
+        let u = if c < na { ChainOf { is_a: true, index: c } } else { ChainOf { is_a: false, index: c - na } }
+        let _ = query_chains(mut p, mut found, s, t, u, i + 1, t.nodes.len() - 1)?
+        // GEOS goes on with the next chain after a hit. An infinite point can then still give an error.
+        if p.known.is_some() && s.a.is_finite { return }
+    }
+    if p.known is .None { raise_nodes(mut p, found, s, false)? }
+}
+
+/// Compares the chains of B with the tree of A. Nodes of one geometry count only where the other one has a node too. The rest is
+/// as in [[edges_on_edges]].
+priv fn meet_by_tree(
+    mut p: Progress,
+    ga: Geom,
+    a: Side,
+    xa: Index,
+    gb: Geom,
+    b: Side,
+    move xb: Index,
+    box: Rect,
+    is_noded: bool,
+) -> bool fails { NonFinite, RelateError } {
+    let nb = xb.edges.chains.len()
+    if xa.tree.nodes.is_empty() || nb == 0 { return true }
+    let found: Vec<Section> = []
+    let s = Engine { ga, gb, a, b, xa, xb, box }
     for i in 0..nb {
-        let _ = query_chains(mut p, mut s, ga, gb, ta, ChainOf { is_a: false, index: i }, 0, ta.nodes.len() - 1)?
-        if p.known.is_some() && is_finite { return true }
+        let u = ChainOf { is_a: false, index: i }
+        let _ = query_chains(mut p, mut found, s, xa.tree, u, 0, xa.tree.nodes.len() - 1)?
+        if p.known.is_some() && a.is_finite { return true }
     }
     if p.known.is_some() { return true }
-    if !is_noded {
-        raise_nodes(mut p, s, ga, gb, .None)?
-        return true
+    if is_noded {
+        xb.tree = chain_tree(xb.edges)
+        if !self_crossings(mut found, ga, xa, box)? || !self_crossings(mut found, gb, xb, box)? { return false }
+        if !found.is_empty() { xb.vertices = vertex_table(xb.edges) }
     }
-    let tb = chain_tree(s.eb)
-    if !self_crossings(mut s.sections, s.ea, ta)? || !self_crossings(mut s.sections, s.eb, tb)? { return false }
-    raise_nodes(mut p, s, ga, gb, .Some((ta, tb)))?
+    raise_nodes(mut p, found, Engine { ga, gb, a, b, xa, xb, box }, is_noded)?
     true
 }
 
@@ -573,51 +606,83 @@ priv fn answer_from_shape(p: Progress, a: Geom, b: Geom) -> Option<bool> {
     .None
 }
 
+/// The answer that follows from the envelopes alone.
+priv fn answer_from_envelopes(p: Progress, a: Geom, b: Geom) -> Option<bool> {
+    let ra = a.elems[0].envelope
+    let rb = b.elems[0].envelope
+    let is_possible = if must_cover(p, true) {
+        rect_covers(ra, rb)
+    } else if must_cover(p, false) {
+        rect_covers(rb, ra)
+    } else {
+        !needs_contact(p) || rects_meet(ra, rb)
+    }
+    if is_possible { .None } else { .Some(false) }
+}
+
 /// Runs the steps until the answer is known or nothing is left to do. `.None`: start again with `is_in_order`, to take the
 /// edges in the order of GEOS.
 priv fn run(mut p: Progress, a: Geom, b: Geom, is_in_order: bool) -> Option<bool> fails { NonFinite, RelateError } {
-    let ra = a.elems[0].envelope
-    let rb = b.elems[0].envelope
-    if must_cover(p, true) {
-        if !rect_covers(ra, rb) { return .Some(false) }
-    } else if must_cover(p, false) {
-        if !rect_covers(rb, ra) { return .Some(false) }
-    } else if needs_contact(p) && !rects_meet(ra, rb) {
-        return .Some(false)
-    }
+    if answer_from_envelopes(p, a, b) is .Some(known) { return .Some(known) }
     if p.op == .Intersects {
-        if is_rectangle(a) { return .Some(rectangle_meets(a, b)?) }
-        if is_rectangle(b) { return .Some(rectangle_meets(b, a)?) }
+        if is_rectangle(a) { return .Some(rectangle_meets(a, b, .None)?) }
+        if is_rectangle(b) { return .Some(rectangle_meets(b, a, .None)?) }
     }
     let is_finite = a.is_finite && b.is_finite
-    let s = Engine {
-        a: side_of(a, is_finite),
-        b: side_of(b, is_finite),
-        ea: no_edges(0),
-        eb: no_edges(1),
-        sections: [],
-    }
-    p.dim_a = s.a.real_dim
-    p.dim_b = s.b.real_dim
+    let sa = side_of(a, is_finite)
+    let sb = side_of(b, is_finite)
+    p.dim_a = sa.real_dim
+    p.dim_b = sb.real_dim
     if answer_from_shape(p, a, b) is .Some(known) { return .Some(known) }
-    let is_done = fill(mut p, mut s, a, b, is_in_order)?
-    if !is_done { return .None }
-    if p.known.is_some() { p.known } else { .Some(answer(p)?) }
+    let are_points = sa.real_dim == 0 && sb.real_dim == 0
+    if are_points || sa.has_points { sa.points = points_of(a, is_finite, are_points) }
+    if are_points || sb.has_points { sb.points = points_of(b, is_finite, are_points) }
+    finish(mut p, a, sa, b, sb, is_in_order)?
 }
 
-priv fn fill(mut p: Progress, mut s: Engine, a: Geom, b: Geom, is_in_order: bool) -> bool fails { NonFinite, RelateError } {
-    raise_dimensions(mut p, s)?
-    if s.a.real_dim == 0 && s.b.real_dim == 0 {
-        points_on_points(mut p, a, b, s.a.is_finite)?
-        return true
+/// The same with a prepared A. All coordinates are moderate.
+priv fn run_prepared(mut p: Progress, a: Prepared, b: Geom) -> Option<bool> fails { NonFinite, RelateError } {
+    if answer_from_envelopes(p, a.geom, b) is .Some(known) { return .Some(known) }
+    if p.op == .Intersects {
+        if is_rectangle(a.geom) { return .Some(rectangle_meets(a.geom, b, .None)?) }
+        if is_rectangle(b) { return .Some(rectangle_meets(b, a.geom, a.side.index)?) }
     }
-    if s.a.has_points { s.a.points = points_of(a, s.a.is_finite, false) }
-    if s.b.has_points { s.b.points = points_of(b, s.b.is_finite, false) }
-    vertices_on_other(mut p, false, b, s.b, a, s.a)?
-    if p.known is .None { vertices_on_other(mut p, true, a, s.a, b, s.b)? }
-    if p.known.is_some() { return true }
-    if !(s.a.has_lines || s.a.has_areas) || !(s.b.has_lines || s.b.has_areas) { return true }
-    edges_on_edges(mut p, mut s, a, b, is_in_order)?
+    if point_in_prepared(p, a, b)? is .Some(known) { return .Some(known) }
+    let sb = side_of(b, true)
+    p.dim_a = a.side.real_dim
+    p.dim_b = sb.real_dim
+    if answer_from_shape(p, a.geom, b) is .Some(known) { return .Some(known) }
+    let are_points = a.side.real_dim == 0 && sb.real_dim == 0
+    if are_points || sb.has_points { sb.points = points_of(b, true, are_points) }
+    finish(mut p, a.geom, a.side, b, sb, false)?
+}
+
+/// One point against a polygon or a multipolygon needs no matrix.
+priv fn point_in_prepared(p: Progress, a: Prepared, b: Geom) -> Option<bool> fails { NonFinite, RelateError } {
+    if !a.side.has_areas || a.geom.elems[0].kind == .Collection { return .None }
+    if b.elems[0].kind != .Point || b.elems[0].is_empty { return .None }
+    if !(p.op == .Intersects || p.op == .Disjoint || p.op == .Contains || p.op == .Covers || p.op == .Touches) { return .None }
+    let l = locate_on_polygons(a.geom, a.side, point_at(b, 0), .None)?
+    .Some(match p.op {
+        .Contains => l == .Interior,
+        .Touches => l == .Boundary,
+        .Disjoint => l == .Exterior,
+        _ => l != .Exterior,
+    })
+}
+
+priv fn finish(mut p: Progress, ga: Geom, a: Side, gb: Geom, b: Side, is_in_order: bool) -> Option<bool>
+fails { NonFinite, RelateError } {
+    raise_dimensions(mut p, a, b)?
+    if a.real_dim == 0 && b.real_dim == 0 {
+        points_on_points(mut p, a.points, b.points, a.is_finite)?
+    } else {
+        vertices_on_other(mut p, false, gb, b, ga, a)?
+        if p.known is .None { vertices_on_other(mut p, true, ga, a, gb, b)? }
+        let have_edges = (a.has_lines || a.has_areas) && (b.has_lines || b.has_areas)
+        if p.known is .None && have_edges && !edges_on_edges(mut p, ga, a, gb, b, is_in_order)? { return .None }
+    }
+    if p.known.is_some() { p.known } else { .Some(answer(p)?) }
 }
 
 /// Answers `p`, and leaves the matrix in it.
@@ -634,10 +699,64 @@ priv fn solve(mut p: Progress, a: Geom, b: Geom) -> bool fails { RelateError } {
     }
 }
 
+priv fn solve_prepared(mut p: Progress, a: Prepared, b: Geom) -> bool fails { RelateError } {
+    if a.side.index is .None || !b.is_moderate { return solve(mut p, a.geom, b)? }
+    let again = p.clone()
+    let known = try { run_prepared(mut p, a, b)? } catch {
+        NonFinite {} => fail RelateError.NonFinite,
+        _ => ?,
+    }
+    if known is .Some(is_true) { return is_true }
+    std.mem.swap(mut p, mut again)
+    solve(mut p, a.geom, b)?
+}
+
 priv fn test_with(op: Predicate, a: Geom, b: Geom) -> bool fails { RelateError } {
     let p = progress(op)
     solve(mut p, a, b)?
 }
+
+priv fn test_prepared(op: Predicate, a: Prepared, b: Geom) -> bool fails { RelateError } {
+    let p = progress(op)
+    solve_prepared(mut p, a, b)?
+}
+
+priv fn matrix_text(p: Progress) -> str {
+    let out = ""
+    for c in p.cells { out.push(if c < 0 { "F" } else if c == 0 { "0" } else if c == 1 { "1" } else { "2" }) }
+    out
+}
+
+/// A geometry with an index, for many questions about it. The answers are those of the same functions of [[Geom]]. It never
+/// changes, so tasks can share it.
+pub struct Prepared {
+    priv geom: Geom,
+    /// Without an index, each question goes to [[Geom]].
+    priv side: Side,
+}
+
+pub fn Geom.prepare(move g: Geom) -> Prepared {
+    let side = side_of(g, g.is_finite)
+    let has_short_lines = side.has_lines && side.real_dim == 0
+    if !g.is_moderate || has_short_lines { return Prepared { geom: g, side } }
+    if side.has_points { side.points = points_of(g, true, false) }
+    let all = Rect { x0: -std.f64.INFINITY, y0: -std.f64.INFINITY, x1: std.f64.INFINITY, y1: std.f64.INFINITY }
+    let all_edges = try edges_of(g, 0, all)
+    match move all_edges {
+        .Ok(edges) => {
+            let x = index_of_edges(move edges)
+            x.tree = chain_tree(x.edges)
+            x.vertices = vertex_table(x.edges)
+            x.slabs = slabs_of(g)
+            side.index = .Some(move x)
+        }
+        // Only for a coordinate that isn't finite.
+        .Err(_) => {}
+    }
+    Prepared { geom: g, side }
+}
+
+pub fn Prepared.geom(p: Prepared) -> view Geom { p.geom }
 
 pub fn Geom.intersects(a: Geom, b: Geom) -> bool fails { RelateError } { test_with(.Intersects, a, b)? }
 
@@ -664,13 +783,45 @@ pub fn Geom.covered_by(a: Geom, b: Geom) -> bool fails { RelateError } { test_wi
 pub fn Geom.relate(a: Geom, b: Geom) -> str fails { RelateError } {
     let p = progress(.Relate)
     let _ = solve(mut p, a, b)?
-    let out = ""
-    for c in p.cells { out.push(if c < 0 { "F" } else if c == 0 { "0" } else if c == 1 { "1" } else { "2" }) }
-    out
+    matrix_text(p)
 }
 
 /// Whether the matrix fits a pattern of 9 symbols from `TF*012`.
 pub fn Geom.relates_as(a: Geom, b: Geom, pattern: str) -> bool fails { RelateError } {
     let p = progress_to_pattern(pattern)?
     solve(mut p, a, b)?
+}
+
+pub fn Prepared.intersects(a: Prepared, b: Geom) -> bool fails { RelateError } { test_prepared(.Intersects, a, b)? }
+
+pub fn Prepared.disjoint(a: Prepared, b: Geom) -> bool fails { RelateError } { test_prepared(.Disjoint, a, b)? }
+
+/// Whether both have the same set of points.
+pub fn Prepared.equals(a: Prepared, b: Geom) -> bool fails { RelateError } { test_prepared(.Equals, a, b)? }
+
+pub fn Prepared.touches(a: Prepared, b: Geom) -> bool fails { RelateError } { test_prepared(.Touches, a, b)? }
+
+pub fn Prepared.crosses(a: Prepared, b: Geom) -> bool fails { RelateError } { test_prepared(.Crosses, a, b)? }
+
+pub fn Prepared.within(a: Prepared, b: Geom) -> bool fails { RelateError } { test_prepared(.Within, a, b)? }
+
+pub fn Prepared.contains(a: Prepared, b: Geom) -> bool fails { RelateError } { test_prepared(.Contains, a, b)? }
+
+pub fn Prepared.overlaps(a: Prepared, b: Geom) -> bool fails { RelateError } { test_prepared(.Overlaps, a, b)? }
+
+pub fn Prepared.covers(a: Prepared, b: Geom) -> bool fails { RelateError } { test_prepared(.Covers, a, b)? }
+
+pub fn Prepared.covered_by(a: Prepared, b: Geom) -> bool fails { RelateError } { test_prepared(.CoveredBy, a, b)? }
+
+/// The DE-9IM matrix as 9 symbols from `F012`, row by row.
+pub fn Prepared.relate(a: Prepared, b: Geom) -> str fails { RelateError } {
+    let p = progress(.Relate)
+    let _ = solve_prepared(mut p, a, b)?
+    matrix_text(p)
+}
+
+/// Whether the matrix fits a pattern of 9 symbols from `TF*012`.
+pub fn Prepared.relates_as(a: Prepared, b: Geom, pattern: str) -> bool fails { RelateError } {
+    let p = progress_to_pattern(pattern)?
+    solve_prepared(mut p, a, b)?
 }
