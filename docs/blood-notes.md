@@ -24,9 +24,10 @@ lost error detail (#8842) and changes to the result of a call (#2712).
 - **`if try f() is .Ok(v)` says that `v` is unbound** ([#2548](https://github.com/anomalyco/blood/issues/2548)). Write `(try f())`, or name the result first.
 - **`sort_by` is slower than a plain merge sort for many small records** ([#2543](https://github.com/anomalyco/blood/issues/2543)): 28 % slower at 10,000 records of
   24 bytes and 46 % at 100,000, on random data. Up to 1,000 it is as fast or faster.
-- **`--pgo use=` needs one merged file**, not the folder that `--pgo generate=` fills: `xcrun llvm-profdata merge -o p.profdata prof/*.profraw`. It made the
+- **`--pgo use=` needs one merged file** ([#10954](https://github.com/anomalyco/blood/issues/10954)), not the folder that `--pgo generate=` fills: `xcrun llvm-profdata merge -o p.profdata prof/*.profraw`. It made the
   benchmark about 5 % faster. The profile gets old when the code changes, so the build here doesn't use it.
-- **Windows works**, although Blood calls it experimental: check, tests, builds and answers, without a change in the code. It needs the Visual Studio
+- **`blood profile --static` lists each copy of a generic function** as an equal finding ([#10955](https://github.com/anomalyco/blood/issues/10955)).
+- **Windows works**, although Blood calls it experimental ([our note](https://github.com/anomalyco/blood/issues/187#issuecomment-8162966778)): check, tests, builds and answers, without a change in the code. It needs the Visual Studio
   Build Tools, and Clang and `lld-link` on the `PATH`.
 - **Version 0.0.26** passes `check`, `lint`, the unit tests and the examples of this project without a change. The pin is still 0.0.25.
 - **`blood profile --sample` shows 5 functions.** `--folded FILE` writes all stacks.
