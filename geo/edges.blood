@@ -42,6 +42,7 @@ priv struct Edges {
 priv fn no_edges(side: u64) -> Edges { Edges { side, points: [], paths: [], chains: [] } }
 
 /// 0 to 3, also for two equal points.
+@inline
 priv fn turn(a: Point, b: Point) -> u64 {
     if b.x >= a.x { if b.y >= a.y { 0 } else { 3 } } else if b.y >= a.y { 1 } else { 2 }
 }
@@ -70,7 +71,7 @@ priv fn add_chains(mut e: Edges, path: u64, first: u64, box: Rect) {
 
 /// The lines and rings of one geometry that meet the box.
 priv fn edges_of(g: Geom, side: u64, box: Rect) -> Edges fails { NonFinite } {
-    let e = no_edges(side)
+    let e = Edges { side, points: Vec.with_capacity(g.xs.len()), paths: [], chains: Vec.with_capacity(16) }
     for i in 0..g.elems.len() {
         let is_area = g.elems[i].kind == .Polygon
         if g.elems[i].is_empty || !(is_area || is_line(g.elems[i].kind)) { continue }
@@ -176,3 +177,36 @@ priv fn find_near_in_chain(e: Edges, chain: u64, i: u64, j: u64, q: Point, mut o
     find_near_in_chain(e, chain, i, mid, q, mut out)
     find_near_in_chain(e, chain, mid, j, q, mut out)
 }
+
+/// A hash table over the points of [[Edges]]: the index of a point + 1, or 0 for a free slot. The size is a power of 2.
+priv struct VertexTable { priv slots: Vec<u64> }
+
+@overflow(wrap)
+priv fn hash_of(p: Point) -> u64 {
+    // -0 and 0 are equal.
+    let x = (p.x + 0.0).to_bits()
+    let y = (p.y + 0.0).to_bits()
+    let h = (x ^ (y * 0x9E37_79B9_7F4A_7C15)) * 0xD6E8_FEB8_6659_FD93
+    h ^ (h >> 32)
+}
+
+/// The slot that holds `p`, or the free slot where it belongs.
+priv fn slot_of(slots: [u64], points: [Point], p: Point) -> u64 {
+    let mask = slots.len() - 1
+    let i = hash_of(p) & mask
+    while slots[i] != 0 && !same(points[slots[i] - 1], p) { i = (i + 1) & mask }
+    i
+}
+
+priv fn vertex_table(e: Edges) -> VertexTable {
+    let size: u64 = 16
+    while size < 2 * e.points.len() { size *= 2 }
+    let slots = Vec.filled<u64>(size, 0)
+    for i in 0..e.points.len() {
+        let k = slot_of(slots, e.points, e.points[i])
+        slots[k] = i + 1
+    }
+    VertexTable { slots }
+}
+
+priv fn is_vertex(e: Edges, t: VertexTable, p: Point) -> bool { t.slots[slot_of(t.slots, e.points, p)] != 0 }

@@ -17,24 +17,35 @@ priv struct TreeNode {
 /// The leaves, then each level above, and the root last.
 priv struct Tree { priv nodes: Vec<TreeNode>, priv leaf_count: u64 }
 
-priv fn sort_nodes(mut nodes: Vec<TreeNode>, from: u64, to: u64, is_by_x: bool) {
-    let order = [i for i in from..to]
-    if is_by_x {
-        gnu_sort(mut order) { a, b =>
-            nodes[a].envelope.x0 + nodes[a].envelope.x1 < nodes[b].envelope.x0 + nodes[b].envelope.x1
-        }
-    } else {
-        gnu_sort(mut order) { a, b =>
-            nodes[a].envelope.y0 + nodes[a].envelope.y1 < nodes[b].envelope.y0 + nodes[b].envelope.y1
-        }
+/// A node to sort, by twice the middle of its envelope.
+@derive(Copy)
+priv struct Keyed { priv key: f64, priv index: u64 }
+
+/// Sorts the nodes `from..to`. The two lists are scratch.
+priv fn sort_nodes(
+    mut nodes: Vec<TreeNode>,
+    from: u64,
+    to: u64,
+    is_by_x: bool,
+    mut order: Vec<Keyed>,
+    mut sorted: Vec<TreeNode>,
+) {
+    order.clear()
+    sorted.clear()
+    for i in from..to {
+        let r = nodes[i].envelope
+        order.push(Keyed { key: if is_by_x { r.x0 + r.x1 } else { r.y0 + r.y1 }, index: i })
     }
-    let sorted = [nodes[i] for i in order]
+    gnu_sort(mut order) { a, b => a.key < b.key }
+    for k in order { sorted.push(nodes[k.index]) }
     for i in 0..sorted.len() { nodes[from + i] = sorted[i] }
 }
 
 /// The tree over `envelopes`. The item of a leaf is the index of its envelope.
 priv fn tree_over(envelopes: Vec<Rect>) -> Tree {
-    let nodes: Vec<TreeNode> = []
+    let nodes: Vec<TreeNode> = Vec.with_capacity(envelopes.len() + envelopes.len() / 4 + 4)
+    let order: Vec<Keyed> = Vec.with_capacity(envelopes.len())
+    let sorted: Vec<TreeNode> = Vec.with_capacity(envelopes.len())
     for i in 0..envelopes.len() { nodes.push(TreeNode { envelope: envelopes[i], first: i, end: 0, is_leaf: true }) }
     let leaf_count = nodes.len()
     let from: u64 = 0
@@ -42,11 +53,11 @@ priv fn tree_over(envelopes: Vec<Rect>) -> Tree {
     while n > 1 {
         let slices = ((n + NODE_SIZE - 1) / NODE_SIZE).to_f64().sqrt().ceil().to_u64()
         let size = (n + slices - 1) / slices
-        sort_nodes(mut nodes, from, from + n, true)
+        sort_nodes(mut nodes, from, from + n, true, mut order, mut sorted)
         let i = from
         while i < from + n {
             let end = std.num.min(i + size, from + n)
-            sort_nodes(mut nodes, i, end, false)
+            sort_nodes(mut nodes, i, end, false, mut order, mut sorted)
             while i < end {
                 let last = std.num.min(i + NODE_SIZE, end)
                 let envelope = nodes[i].envelope

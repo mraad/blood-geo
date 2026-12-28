@@ -1,0 +1,6 @@
+/// `bench`: times the predicates of `geo` on zenc-geo's data. See `bench.sh`.
+Package {
+    name: "bench"
+    entry: "bench.main"
+    deps: [Dep { name: "geo", caps: [] }]
+}

@@ -30,6 +30,10 @@ priv struct Direction {
     priv dims: [Option<i64>; 2],
 }
 
+/// Two sections at one point: `first` and the next one.
+@derive(Copy)
+priv struct Pair { priv at: Point, priv first: u64 }
+
 priv struct Star { priv at: Point, priv directions: Vec<Direction> }
 
 priv fn compare_ends(a: Option<Point>, b: Option<Point>) -> Ordering {
@@ -47,12 +51,6 @@ priv fn compare_sections(a: Section, b: Section) -> Ordering {
     if a.ring != b.ring { return a.ring.cmp(b.ring) }
     let c = compare_ends(a.before, b.before)
     if c == .Equal { compare_ends(a.after, b.after) } else { c }
-}
-
-/// By point, and then in the order of [[compare_sections]].
-priv fn compare_placed(a: Section, b: Section) -> Ordering {
-    let c = compare_points(a.at, b.at)
-    if c == .Equal { compare_sections(a, b) } else { c }
 }
 
 /// The sections of one node, sorted from the order in which they were found. A NaN vertex is equal to every other one, so

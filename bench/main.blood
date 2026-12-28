@@ -1,0 +1,138 @@
+/// `bench FILE REPS`: the workloads of `zenc-geo/bench-relate.zc`, which made the data files. It prints the same CSV:
+/// implementation, workload, operation, vertices, calls, median ms, minimum ms, checksum. The variable ONLY, for example
+/// `ONLY="line-polygon relate"`, selects one workload.
+namespace bench
+
+@derive(Copy, Show)
+priv struct BadInput { priv at: u64 }
+
+@derive(Copy, Eq)
+priv enum Op { Intersects, Contains, Touches, Crosses, Relate }
+
+priv fn name_of(op: Op) -> str {
+    match op {
+        .Intersects => "intersects",
+        .Contains => "contains",
+        .Touches => "touches",
+        .Crosses => "crosses",
+        .Relate => "relate",
+    }
+}
+
+/// Points or small polygons for each polygon of "many", and the number of these polygons.
+priv const SMALL: u64 = 1000
+priv const MANY: u64 = 4
+
+priv fn next_word(b: [u8], mut at: u64) -> u64 fails { BadInput } {
+    if b.len() - at < 8 { fail BadInput { at } }
+    at += 8
+    std.bytes.load_u64_le(b, at - 8)
+}
+
+priv fn next_f64(b: [u8], mut at: u64) -> f64 fails { BadInput } { std.f64.from_bits(next_word(b, mut at)?) }
+
+/// The next set: a count, and then the kind, the number of vertices, and x and y of each.
+priv fn next_set(b: [u8], mut at: u64) -> Vec<geo.Geom> fails { BadInput, geo.Error } {
+    let out: Vec<geo.Geom> = []
+    let n = next_word(b, mut at)?
+    for _ in 0..n {
+        let kind: geo.Kind = match next_word(b, mut at)? {
+            0 => .Point,
+            1 => .Line,
+            _ => .Polygon,
+        }
+        let to = geo.Builder.new()
+        to.begin(kind)?
+        to.ring()?
+        let count = next_word(b, mut at)?
+        for _ in 0..count {
+            let x = next_f64(b, mut at)?
+            let y = next_f64(b, mut at)?
+            to.vertex(x, y)?
+        }
+        to.end()?
+        out.push(geo.Builder.finish(move to)?)
+    }
+    out
+}
+
+/// A matrix as a number in base 4, with F as 0.
+priv fn code_of(m: str) -> u64 {
+    let code: u64 = 0
+    for i in 0..9 {
+        let c = m.byte(i)
+        code = 4 * code + (if c == 'F' { 0 } else { c.to_u64() - 47 })
+    }
+    code
+}
+
+priv fn ask(op: Op, a: geo.Geom, b: geo.Geom) -> u64 fails { geo.RelateError } {
+    let is_true = match op {
+        .Intersects => a.intersects(b)?,
+        .Contains => a.contains(b)?,
+        .Touches => a.touches(b)?,
+        .Crosses => a.crosses(b)?,
+        .Relate => { return code_of(a.relate(b)?) }
+    }
+    if is_true { 1 } else { 0 }
+}
+
+/// Two passes to warm up, then `reps` timed passes.
+priv fn time(work: str, op: Op, vertices: u64, calls: u64, reps: u64, f: () -> u64 fails E)
+needs { std.sys.Stdio, std.sys.Env }
+fails { E, std.sys.IoError } {
+    let name = name_of(op)
+    if std.sys.Env.var("ONLY") is .Some(only) && only != "$work $name" { return }
+    for _ in 0..2u64 { let _ = f()? }
+    let times: Vec<u64> = []
+    let sum: u64 = 0
+    for _ in 0..reps {
+        let start = std.perf.now_ns()
+        sum = f()?.black_box()
+        times.push(std.perf.now_ns() - start)
+    }
+    times.sort()
+    let med = times[reps / 2].to_f64() / 1000000.0
+    let low = times[0].to_f64() / 1000000.0
+    std.sys.Stdio.write_out("blood,$work,$name,$vertices,$calls,$med,$low,$sum\n")?
+}
+
+priv fn pairs(op: Op, xs: [geo.Geom], ys: [geo.Geom]) -> u64 fails { geo.RelateError } {
+    let s: u64 = 0
+    for k in 0..xs.len() { s += ask(op, xs[k], ys[k])? }
+    s
+}
+
+/// One polygon against many small geometries, without preparation.
+priv fn many(op: Op, xs: [geo.Geom], ys: [geo.Geom]) -> u64 fails { geo.RelateError } {
+    let s: u64 = 0
+    for k in 0..MANY * SMALL { s += ask(op, xs[k / SMALL], ys[k])? }
+    s
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.Overflow, geo.Error, geo.RelateError, BadInput } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let reps = if args.len() == 2 { std.num.parse_u64(args[1])? } else { 0u64 }
+        if reps == 0 {
+            std.sys.Stdio.eprintln("usage: bench FILE REPS")
+            return 2
+        }
+        let b = std.sys.Fs.read(args[0])?
+        let at: u64 = 0
+        let a = next_set(b, mut at)?
+        let other = next_set(b, mut at)?
+        let lines = next_set(b, mut at)?
+        let points = next_set(b, mut at)?
+        let small = next_set(b, mut at)?
+        let v = lines[0].xs().len()
+        let n = a.len()
+        for op in [Op.Intersects, .Contains, .Touches, .Relate] {
+            time("polygon-polygon", op, v, n, reps) { pairs(op, a, other)? }?
+        }
+        for op in [Op.Intersects, .Crosses, .Relate] { time("line-polygon", op, v, n, reps) { pairs(op, lines, a)? }? }
+        time("polygon-points", .Contains, v, MANY * SMALL, reps) { many(.Contains, a, points)? }?
+        time("polygon-small", .Intersects, v, MANY * SMALL, reps) { many(.Intersects, a, small)? }?
+        0
+    }
+}

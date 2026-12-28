@@ -23,6 +23,7 @@ pub enum Meeting {
     Overlap { from_point: Point, to_point: Point },
 }
 
+@inline
 priv fn same(a: Point, b: Point) -> bool { a.x == b.x && a.y == b.y }
 
 /// Double-double: the unevaluated sum `hi + lo`.
@@ -84,6 +85,7 @@ priv fn dd_div(a: Dd, b: Dd) -> Dd {
     Dd { hi, lo: (q - hi) + c }
 }
 
+@inline
 priv fn sign(hi: f64, lo: f64) -> i64 {
     if hi < 0.0 || (hi == 0.0 && lo < 0.0) {
         -1
@@ -117,15 +119,19 @@ pub fn orientation(a: Point, b: Point, q: Point) -> i64 fails { NonFinite } {
 }
 
 // Not `std.f64.min` and `max`: with a NaN, GEOS's std::min and std::max give the first argument.
+@inline
 priv fn least(a: f64, b: f64) -> f64 { if b < a { b } else { a } }
 
+@inline
 priv fn greatest(a: f64, b: f64) -> f64 { if a < b { b } else { a } }
 
+@inline
 priv fn in_box(a: Point, b: Point, q: Point) -> bool {
     q.x >= (if a.x < b.x { a.x } else { b.x }) && q.x <= (if a.x > b.x { a.x } else { b.x })
         && q.y >= (if a.y < b.y { a.y } else { b.y }) && q.y <= (if a.y > b.y { a.y } else { b.y })
 }
 
+@inline
 priv fn boxes_meet(p1: Point, p2: Point, q1: Point, q2: Point) -> bool {
     !(least(p1.x, p2.x) > greatest(q1.x, q2.x) || greatest(p1.x, p2.x) < least(q1.x, q2.x)
         || least(p1.y, p2.y) > greatest(q1.y, q2.y) || greatest(p1.y, p2.y) < least(q1.y, q2.y))

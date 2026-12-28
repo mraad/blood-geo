@@ -205,6 +205,9 @@ priv fn ray_step(q: Point, a: Point, b: Point) -> RayStep fails { NonFinite } {
     .Miss
 }
 
+/// Edges in one block of [[locate_in_long_ring]].
+priv const BLOCK: u64 = 16
+
 /// Location relative to the area inside one ring.
 priv fn locate_in_ring(q: Point, xs: [f64], ys: [f64]) -> Location fails { NonFinite } {
     let is_odd = false
@@ -218,6 +221,56 @@ priv fn locate_in_ring(q: Point, xs: [f64], ys: [f64]) -> Location fails { NonFi
     if is_odd { .Interior } else { .Exterior }
 }
 
+/// [[locate_in_ring]] with vectors. All values must be finite.
+priv fn locate_in_long_ring(q: Point, xs: [f64], ys: [f64]) -> Location fails { NonFinite } {
+    let is_odd = false
+    let i: u64 = 0
+    while i + BLOCK < xs.len() {
+        if block_parity(q, xs[i..i + BLOCK + 1], ys[i..i + BLOCK + 1]) is .Some(is_block_odd) {
+            is_odd = is_odd != is_block_odd
+        } else {
+            let l = locate_in_ring(q, xs[i..i + BLOCK + 1], ys[i..i + BLOCK + 1])?
+            if l == .Boundary { return l }
+            is_odd = is_odd != (l == .Interior)
+        }
+        i += BLOCK
+    }
+    let l = locate_in_ring(q, xs[i..], ys[i..])?
+    if l == .Boundary { return l }
+    if is_odd != (l == .Interior) { .Interior } else { .Exterior }
+}
+
+/// Whether the ray crosses an odd number of the edges of a block. `.None` if an edge needs [[ray_step]]: `q` can be on it,
+/// or the filter of [[orientation]] isn't sure.
+@inline
+priv fn block_parity(q: Point, xs: [f64], ys: [f64]) -> Option<bool> {
+    let qx = std.simd.f64x4.splat(q.x)
+    let qy = std.simd.f64x4.splat(q.y)
+    let zero = std.simd.f64x4.splat(0.0)
+    let bound = std.simd.f64x4.splat(3.3306690621773724e-16)
+    let odd = std.simd.boolx4.splat(false)
+    let unsure = std.simd.boolx4.splat(false)
+    for k in 0..BLOCK / 4 {
+        let ax = std.simd.f64x4.load_slice(xs, 4 * k)
+        let ay = std.simd.f64x4.load_slice(ys, 4 * k)
+        let bx = std.simd.f64x4.load_slice(xs, 4 * k + 1)
+        let by = std.simd.f64x4.load_slice(ys, 4 * k + 1)
+        let l = (ax - qx) * (by - qy)
+        let r = (ay - qy) * (bx - qx)
+        let det = l - r
+        let is_sure = det.abs() > (l + r).abs() * bound
+        let spans = (ay > qy) ^ (by > qy)
+        let is_near = (ax >= qx) | (bx >= qx)
+        let is_left = (det > zero) ^ (by < ay)
+        // An end at the height of q can be q, or belong to a level edge with q.
+        let is_level = (by == qy) & ((ay == qy) | (bx == qx))
+        odd = odd ^ (spans & is_near & is_left)
+        unsure = unsure | (is_near & ((spans & !is_sure) | is_level))
+    }
+    if unsure.any() { return .None }
+    .Some(odd.bitmask().popcount() % 2 == 1)
+}
+
 /// Location in element `i`, a polygon.
 priv fn locate_in_polygon(g: Geom, i: u64, q: Point) -> Location fails { NonFinite } {
     if g.elems[i].is_empty || !rect_has(g.elems[i].envelope, q) { return .Exterior }
@@ -226,7 +279,10 @@ priv fn locate_in_polygon(g: Geom, i: u64, q: Point) -> Location fails { NonFini
         let ring = g.rings[r]
         if r > shell && !rect_has(ring.envelope, q) { continue }
         let past = ring.first + ring.count
-        let l = locate_in_ring(q, g.xs[ring.first..past], g.ys[ring.first..past])?
+        let xs = g.xs[ring.first..past]
+        let ys = g.ys[ring.first..past]
+        let is_long = ring.count > BLOCK && g.is_finite && q.x.is_finite() && q.y.is_finite()
+        let l = if is_long { locate_in_long_ring(q, xs, ys)? } else { locate_in_ring(q, xs, ys)? }
         if l == .Boundary { return .Boundary }
         if (l == .Interior) == (r > shell) { return .Exterior }
     }

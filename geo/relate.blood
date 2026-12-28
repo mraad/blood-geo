@@ -11,7 +11,7 @@ priv struct Engine {
     priv b: Side,
     priv ea: Edges,
     priv eb: Edges,
-    /// The sections of all nodes.
+    /// The sections of all nodes. Each contact adds two with the same point.
     priv sections: Vec<Section>,
 }
 
@@ -466,34 +466,37 @@ priv fn add_self_touches(mut group: Vec<Section>, e: Edges, t: Tree, p: Point) f
 }
 
 /// The cells from all nodes. `trees`: the edges of one geometry that meet at a node of both geometries are still to be found.
-priv fn raise_nodes(mut p: Progress, mut s: Engine, ga: Geom, gb: Geom, trees: Option<(Tree, Tree)>)
+priv fn raise_nodes(mut p: Progress, s: Engine, ga: Geom, gb: Geom, trees: Option<(Tree, Tree)>)
 fails { NonFinite, RelateError } {
+    if s.sections.is_empty() { return }
     let is_finite = s.a.is_finite
-    if is_finite {
-        s.sections.sort_by { a, b => compare_placed(a, b) }
-    } else {
-        s.sections.sort_by { a, b => compare_points(a.at, b.at) }
-    }
+    let pairs: Vec<Pair> = Vec.with_capacity(s.sections.len() / 2)
+    for i in 0..s.sections.len() / 2 { pairs.push(Pair { at: s.sections[2 * i].at, first: 2 * i }) }
+    pairs.sort_by { a, b => compare_points(a.at, b.at) }
+    let va = if trees is .Some(_) { vertex_table(s.ea) } else { VertexTable { slots: [] } }
+    let vb = if trees is .Some(_) { vertex_table(s.eb) } else { VertexTable { slots: [] } }
+    let group: Vec<Section> = []
     let i: u64 = 0
-    while i < s.sections.len() && p.known is .None {
-        let q = s.sections[i].at
-        let k = i + 1
-        while k < s.sections.len() && compare_points(s.sections[k].at, q) == .Equal { k += 1 }
-        let group: Vec<Section> = if is_finite { [] } else { sorted_as_found(s.sections.view_of()[i..k]) }
+    while i < pairs.len() && p.known is .None {
+        let q = pairs[i].at
+        group.clear()
         if trees is .Some((ta, tb)) {
-            add_self_touches(mut group, s.ea, ta, q)?
-            add_self_touches(mut group, s.eb, tb, q)?
-            if !group.is_empty() {
-                for x in s.sections.view_of()[i..k] { group.push(x.clone()) }
-                group.sort_by { a, b => compare_sections(a, b) }
-            }
+            // An edge of one geometry can touch another only at a vertex.
+            if is_vertex(s.ea, va, q) { add_self_touches(mut group, s.ea, ta, q)? }
+            if is_vertex(s.eb, vb, q) { add_self_touches(mut group, s.eb, tb, q)? }
         }
-        if group.is_empty() {
-            raise_node(mut p, ga, s.a, gb, s.b, s.sections.view_of()[i..k])?
+        while i < pairs.len() && compare_points(pairs[i].at, q) == .Equal {
+            let first = pairs[i].first
+            group.push(s.sections[first].clone())
+            group.push(s.sections[first + 1].clone())
+            i += 1
+        }
+        if is_finite {
+            group.sort_by { a, b => compare_sections(a, b) }
         } else {
-            raise_node(mut p, ga, s.a, gb, s.b, group.view_of())?
+            group = sorted_as_found(group.view_of())
         }
-        i = k
+        raise_node(mut p, ga, s.a, gb, s.b, group.view_of())?
     }
 }
 
@@ -526,7 +529,7 @@ fails { NonFinite, RelateError } {
             // GEOS goes on with the next chain after a hit. An infinite point can then still give an error.
             if p.known.is_some() && is_finite { return true }
         }
-        if p.known is .None { raise_nodes(mut p, mut s, ga, gb, .None)? }
+        if p.known is .None { raise_nodes(mut p, s, ga, gb, .None)? }
         return true
     }
     // Nodes of one geometry count only where the other one has a node too.
@@ -538,12 +541,12 @@ fails { NonFinite, RelateError } {
     }
     if p.known.is_some() { return true }
     if !is_noded {
-        raise_nodes(mut p, mut s, ga, gb, .None)?
+        raise_nodes(mut p, s, ga, gb, .None)?
         return true
     }
     let tb = chain_tree(s.eb)
     if !self_crossings(mut s.sections, s.ea, ta)? || !self_crossings(mut s.sections, s.eb, tb)? { return false }
-    raise_nodes(mut p, mut s, ga, gb, .Some((ta, tb)))?
+    raise_nodes(mut p, s, ga, gb, .Some((ta, tb)))?
     true
 }
 

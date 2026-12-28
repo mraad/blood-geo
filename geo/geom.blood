@@ -47,6 +47,7 @@ pub fn Rect.empty() -> Rect { Rect { x0: std.f64.NAN, y0: std.f64.NAN, x1: std.f
 
 pub fn Rect.is_empty(r: Rect) -> bool { r.x1.is_nan() }
 
+@inline
 priv fn rects_meet(a: Rect, b: Rect) -> bool { b.x0 <= a.x1 && b.x1 >= a.x0 && b.y0 <= a.y1 && b.y1 >= a.y0 }
 
 priv fn rect_covers(a: Rect, b: Rect) -> bool { b.x0 >= a.x0 && b.x1 <= a.x1 && b.y0 >= a.y0 && b.y1 <= a.y1 }
@@ -56,6 +57,7 @@ priv fn rects_equal(a: Rect, b: Rect) -> bool {
     a.x0 == b.x0 && a.x1 == b.x1 && a.y0 == b.y0 && a.y1 == b.y1
 }
 
+@inline
 priv fn rect_has(r: Rect, q: Point) -> bool { q.x >= r.x0 && q.x <= r.x1 && q.y >= r.y0 && q.y <= r.y1 }
 
 /// As in GEOS, a NaN in `b` doesn't change a limit, but an empty `a` takes all of `b`.
@@ -94,6 +96,7 @@ pub fn Geom.ys(g: Geom) -> [f64] { g.ys.view_of() }
 
 pub fn Geom.rings(g: Geom) -> [Ring] { g.rings.view_of() }
 
+@inline
 priv fn point_at(g: Geom, i: u64) -> Point { Point { x: g.xs[i], y: g.ys[i] } }
 
 /// The first element is the geometry itself.
