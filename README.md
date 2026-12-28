@@ -3,9 +3,10 @@
 2D geometry in [Blood](https://github.com/anomalyco/blood), with [GEOS](https://libgeos.org) 3.15.1 as the judge. It follows
 zenc-geo, rattle-geo and hare-geo.
 
-> **This is an experiment.** It has the OGC predicates and the DE-9IM matrix, with the same answers as GEOS in all tests so far. It has
-> not been tuned for speed. It ran on one Mac, and there also on emulated x86-64 Linux. Results: [smoke test](results/smoke.md),
-> [phase 1](results/phase1.md), [phase 2](results/phase2.md), [phase 3](results/phase3.md).
+> **This is an experiment.** It has the OGC predicates and the DE-9IM matrix, with the same answers as GEOS in all tests so far. In
+> its benchmark it takes 0.26 to 1.03 times the time of GEOS. It ran on one Mac, and there also on emulated x86-64 Linux. Results:
+> [smoke test](results/smoke.md), [phase 1](results/phase1.md), [phase 2](results/phase2.md), [phase 3](results/phase3.md),
+> [phase 4](results/phase4.md).
 
 ```blood
 let parcel = geo.Geom.from_wkb(parcel_bytes)?
@@ -13,6 +14,13 @@ let road = geo.Geom.from_wkb(road_bytes)?
 if road.crosses(parcel)? { .. }
 let matrix = road.relate(parcel)?                 // "101FF0212"
 let is_match = road.relates_as(parcel, "T*T***T**")?
+```
+
+For many questions about one geometry, prepare it. The answers are the same. It never changes, so threads can share it:
+
+```blood
+let zone = geo.Geom.prepare(move parcel)
+let hits = std.tasks.par_map_dynamic(roads, 64) { road => try zone.intersects(road) }
 ```
 
 The predicates are `intersects`, `disjoint`, `equals`, `touches`, `crosses`, `within`, `contains`, `overlaps`, `covers` and `covered_by`.
@@ -23,6 +31,7 @@ Where GEOS gives a wrong answer, `geo` gives the same one. Where GEOS throws or 
 | `geo/` | The library, in pure Blood: all 2D types with a WKB reader and the predicates (`Geom`), robust arithmetic, and a faster `Polygon` with one ring |
 | `parity/` | The comparisons with GEOS: `parity/run.sh` for WKB, in about 15 seconds, and `parity/relate.sh` for the predicates, in about a minute. `parity/linux.sh` runs both, and more, on x86-64 Linux with Docker |
 | `smoke/` | The program of the smoke test. Of the Blood packages, only this one links GEOS |
+| `bench/`, `bench.sh` | Times of the predicates against Zen C, GEOS and Rust `geo`, in about 2 minutes. Also needs Zen C and Cargo |
 | `smoke.sh` | All checks, in about 75 seconds. `TIMES=0 ./smoke.sh` leaves out the timing |
 
 You need Blood 0.0.25 in `~/.local/blood`, GEOS 3.15.1, and `zenc-geo` (with its data and `bench-zenc`) and `rattle-geo` next to this folder.

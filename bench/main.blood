@@ -1,6 +1,7 @@
 /// `bench FILE REPS`: the workloads of `zenc-geo/bench-relate.zc`, which made the data files. It prints the same CSV:
 /// implementation, workload, operation, vertices, calls, median ms, minimum ms, checksum. The variable ONLY, for example
-/// `ONLY="line-polygon relate"`, selects one workload.
+/// `ONLY="line-polygon relate"`, selects one workload. `bench FILE REPS PAIRS` compares pairs of polygons on `BLOOD_THREADS`
+/// threads, as `zenc-geo/bench-batch.zc` does.
 namespace bench
 
 @derive(Copy, Show)
@@ -131,18 +132,52 @@ priv fn many_prepared(op: Op, xs: [geo.Geom], ys: [geo.Geom]) -> u64 fails { geo
     s
 }
 
+/// The bytes of a matrix, or 0 and 1, with weights, as in `zenc-geo/bench-batch.zc`.
+priv fn weighted(i: u64, r: str) -> u64 {
+    let s: u64 = 0
+    for k in 0..r.len() { s += r.byte(k).to_u64() * ((i + k) % 1000 + 1) }
+    s
+}
+
+/// `count` pairs of polygons on the threads that `BLOOD_THREADS` sets, in blocks.
+priv fn run_threads(a: [geo.Geom], b: [geo.Geom], count: u64, reps: u64)
+needs { std.sys.Stdio, std.sys.Env, std.tasks.Tasks }
+fails { std.sys.IoError } {
+    let ids: Vec<u64> = [i for i in 0..count]
+    let v = a[0].xs().len() - 1
+    let width = std.tasks.Tasks.width()
+    // A pair costs about as much as 20 vertices and its own.
+    let block = 1 + 6400 / (20 + 2 * v)
+    time("threads-$width", .Intersects, v, count, reps) {
+        let out = std.tasks.par_map_dynamic(ids, block) { i => try a[i % a.len()].intersects(b[(i + i / a.len()) % b.len()]) }
+        let s: u64 = 0
+        for i in 0..count { if out[i] is .Ok(is_true) && is_true { s += i % 1000 + 1 } }
+        s
+    }?
+    time("threads-$width", .Relate, v, count, reps) {
+        let out = std.tasks.par_map_dynamic(ids, block) { i => try a[i % a.len()].relate(b[(i + i / a.len()) % b.len()]) }
+        let s: u64 = 0
+        for i in 0..count { if out[i] is .Ok(m) { s += weighted(i, m) } }
+        s
+    }?
+}
+
 pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.Overflow, geo.Error, geo.RelateError, BadInput } {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
-        let reps = if args.len() == 2 { std.num.parse_u64(args[1])? } else { 0u64 }
+        let reps = if args.len() == 2 || args.len() == 3 { std.num.parse_u64(args[1])? } else { 0u64 }
         if reps == 0 {
-            std.sys.Stdio.eprintln("usage: bench FILE REPS")
+            std.sys.Stdio.eprintln("usage: bench FILE REPS [PAIRS]")
             return 2
         }
         let b = std.sys.Fs.read(args[0])?
         let at: u64 = 0
         let a = next_set(b, mut at)?
         let other = next_set(b, mut at)?
+        if args.len() == 3 {
+            run_threads(a, other, std.num.parse_u64(args[2])?, reps)?
+            return 0
+        }
         let lines = next_set(b, mut at)?
         let points = next_set(b, mut at)?
         let small = next_set(b, mut at)?
