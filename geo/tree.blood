@@ -1,6 +1,6 @@
 /// A static packed tree (STR, Leutenegger et al. 1997) over envelopes, with 10 children per node. Ported from
-/// `zenc-geo/relate/index.zc`. The order of the nodes is that of GEOS, because two results depend on it: the contact point
-/// of two edges of one geometry, and, with infinite coordinates, whether a contact or an error comes first.
+/// `zenc-geo/relate/index.zc`. A sorted tree has the nodes in the order of GEOS, because two results depend on it: the contact
+/// point of two edges of one geometry, and, with infinite coordinates, whether a contact or an error comes first.
 namespace geo
 
 priv const NODE_SIZE: u64 = 10
@@ -41,23 +41,24 @@ priv fn sort_nodes(
     for i in 0..sorted.len() { nodes[from + i] = sorted[i] }
 }
 
-/// The tree over `envelopes`. The item of a leaf is the index of its envelope.
-priv fn tree_over(envelopes: Vec<Rect>) -> Tree {
+/// The tree over `envelopes`. The item of a leaf is the index of its envelope. Without `is_sorted` the leaves keep their order. That
+/// is much faster to build, and good if neighbours in the list are near each other.
+priv fn tree_over(envelopes: Vec<Rect>, is_sorted: bool) -> Tree {
     let nodes: Vec<TreeNode> = Vec.with_capacity(envelopes.len() + envelopes.len() / 4 + 4)
-    let order: Vec<Keyed> = Vec.with_capacity(envelopes.len())
-    let sorted: Vec<TreeNode> = Vec.with_capacity(envelopes.len())
+    let order: Vec<Keyed> = []
+    let sorted: Vec<TreeNode> = []
     for i in 0..envelopes.len() { nodes.push(TreeNode { envelope: envelopes[i], first: i, end: 0, is_leaf: true }) }
     let leaf_count = nodes.len()
     let from: u64 = 0
     let n = leaf_count
     while n > 1 {
-        let slices = ((n + NODE_SIZE - 1) / NODE_SIZE).to_f64().sqrt().ceil().to_u64()
+        let slices = if is_sorted { ((n + NODE_SIZE - 1) / NODE_SIZE).to_f64().sqrt().ceil().to_u64() } else { 1 }
         let size = (n + slices - 1) / slices
-        sort_nodes(mut nodes, from, from + n, true, mut order, mut sorted)
+        if is_sorted { sort_nodes(mut nodes, from, from + n, true, mut order, mut sorted) }
         let i = from
         while i < from + n {
             let end = std.num.min(i + size, from + n)
-            sort_nodes(mut nodes, i, end, false, mut order, mut sorted)
+            if is_sorted { sort_nodes(mut nodes, i, end, false, mut order, mut sorted) }
             while i < end {
                 let last = std.num.min(i + NODE_SIZE, end)
                 let envelope = nodes[i].envelope

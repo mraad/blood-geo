@@ -152,7 +152,9 @@ priv fn section_at(e: Edges, u: Segment, p: Point) -> Section {
     }
 }
 
-priv fn chain_tree(e: Edges) -> Tree { tree_over([c.envelope for c in e.chains]) }
+/// `is_in_order`: in the order of GEOS, for coordinates that aren't moderate. Otherwise the order can't change a result, and a chain
+/// is near the next one, so the tree needs no sort.
+priv fn chain_tree(e: Edges, is_in_order: bool) -> Tree { tree_over([c.envelope for c in e.chains], is_in_order) }
 
 /// A segment and its chain.
 @derive(Copy)

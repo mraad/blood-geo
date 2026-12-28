@@ -117,7 +117,7 @@ priv fn answer(b: [u8]) -> [u64; 8] {
     p.push(first)
     let out: [u64; 8] = [0; 8]
     out[0] = try { geo.orientation(p[0], p[1], p[2])?.to_u64() } catch { geo.NonFinite {} => 9 }
-    out[1] = try { if geo.is_ccw(p)? { 1u64 } else { 0u64 } } catch { geo.NonFinite {} => 9 }
+    out[1] = try { if geo.is_ccw([q.x for q in p], [q.y for q in p])? { 1u64 } else { 0u64 } } catch { geo.NonFinite {} => 9 }
     match try geo.meeting(p[0], p[1], p[2], p[3]) {
         .Err(_) => { out[2] = 9 }
         .Ok(.Apart) => {}

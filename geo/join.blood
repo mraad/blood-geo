@@ -1,0 +1,38 @@
+/// Which geometries of a list can meet another one, without a test of every pair.
+namespace geo
+
+/// A tree over the envelopes of a list of geometries. It doesn't change, so tasks can share it.
+pub struct Boxes { priv tree: Tree }
+
+pub fn Boxes.of(gs: [Geom]) -> Boxes { Boxes { tree: tree_over([g.elems[0].envelope for g in gs], true) } }
+
+/// The indexes of the geometries whose envelope meets that of `g`, in rising order. All others are disjoint from `g`, and so is
+/// an empty geometry.
+pub fn Boxes.near(b: Boxes, g: Geom) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if !b.tree.nodes.is_empty() { find_boxes(b.tree, b.tree.nodes.len() - 1, g.elems[0].envelope, mut out) }
+    out.sort()
+    out
+}
+
+priv fn find_boxes(t: Tree, n: u64, r: Rect, mut out: Vec<u64>) {
+    let node = t.nodes[n]
+    if !rects_meet(node.envelope, r) { return }
+    if node.is_leaf {
+        out.push(node.first)
+        return
+    }
+    for k in node.first..node.end { find_boxes(t, k, r, mut out) }
+}
+
+/// The pairs `(i, j)` for which `is_match(i, j)` is true, by `j` and then by `i`. `i` is in `a` and `j` is in `b`. It asks only for
+/// pairs with envelopes that meet, so the question must be false for all others: that is so for each predicate but `disjoint`,
+/// and `equals` of two empty geometries.
+pub fn join(a: [Geom], b: [Geom], is_match: (u64, u64) -> bool fails E) -> Vec<(u64, u64)> fails E {
+    let boxes = Boxes.of(a)
+    let out: Vec<(u64, u64)> = []
+    for j in 0..b.len() {
+        for i in boxes.near(b[j]) { if is_match(i, j)? { out.push((i, j)) } }
+    }
+    out
+}

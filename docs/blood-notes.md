@@ -21,4 +21,10 @@ lost error detail (#8842) and changes to the result of a call (#2712).
 - **`@inline` refuses a function that calls its block in several places** (#8283). Without `@inline` it builds.
 - **In a generic function `v[i]` is a view, also for `T: std.Copy`** (#1273). Write `v[i].clone()`.
 - **A struct can borrow** with `view T` fields. The engine uses this to share a prepared geometry.
+- **`if try f() is .Ok(v)` says that `v` is unbound** ([#2548](https://github.com/anomalyco/blood/issues/2548)). Write `(try f())`, or name the result first.
+- **`sort_by` is slower than a plain merge sort for many small records** ([#2543](https://github.com/anomalyco/blood/issues/2543)): 28 % slower at 10,000 records of
+  24 bytes and 46 % at 100,000, on random data. Up to 1,000 it is as fast or faster.
+- **`--pgo use=` needs one merged file**, not the folder that `--pgo generate=` fills: `xcrun llvm-profdata merge -o p.profdata prof/*.profraw`. It made the
+  benchmark about 5 % faster. The profile gets old when the code changes, so the build here doesn't use it.
+- **Version 0.0.26** passes `check`, `lint`, the unit tests and the examples of this project without a change. The pin is still 0.0.25.
 - **`blood profile --sample` shows 5 functions.** `--folded FILE` writes all stacks.

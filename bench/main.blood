@@ -1,7 +1,7 @@
 /// `bench FILE REPS`: the workloads of `zenc-geo/bench-relate.zc`, which made the data files. It prints the same CSV:
 /// implementation, workload, operation, vertices, calls, median ms, minimum ms, checksum. The variable ONLY, for example
 /// `ONLY="line-polygon relate"`, selects one workload. `bench FILE REPS PAIRS` compares pairs of polygons on `BLOOD_THREADS`
-/// threads, as `zenc-geo/bench-batch.zc` does.
+/// threads, as `zenc-geo/bench-batch.zc` does. `bench join REPS` times a join of points and zones, and the ways to ask about a point.
 namespace bench
 
 @derive(Copy, Show)
@@ -162,13 +162,80 @@ fails { std.sys.IoError } {
     }?
 }
 
+/// A star with 100 corners in the cell of a grid.
+priv fn zone(cx: f64, cy: f64) -> geo.Geom fails { geo.Error } {
+    let b = geo.Builder.new()
+    b.begin(.Polygon)?
+    b.ring()?
+    for i in 0..101u64 {
+        let a = 6.283185307179586 * (i % 100).to_f64() / 100.0
+        let r = if i % 2 == 0 { 0.48 } else { 0.3 }
+        b.vertex(cx + r * a.cos(), cy + r * a.sin())?
+    }
+    b.end()?
+    geo.Builder.finish(move b)?
+}
+
+priv fn point(x: f64, y: f64) -> geo.Geom fails { geo.Error } {
+    let b = geo.Builder.new()
+    b.begin(.Point)?
+    b.ring()?
+    b.vertex(x, y)?
+    b.end()?
+    geo.Builder.finish(move b)?
+}
+
+/// 20,000 points and a grid of 50 x 50 zones. Vertices and calls in the output are 100 and the number of points.
+priv fn time_join(reps: u64) needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, geo.Error, geo.RelateError } {
+    let side: u64 = 50
+    let n: u64 = 20000
+    let zones: Vec<geo.Geom> = []
+    for i in 0..side * side { zones.push(zone((i % side).to_f64() + 0.5, (i / side).to_f64() + 0.5)?) }
+    let xs: Vec<f64> = [((i * 7919) % 100003).to_f64() / 100003.0 * 50.0 for i in 0..n]
+    let ys: Vec<f64> = [((i * 104729) % 100019).to_f64() / 100019.0 * 50.0 for i in 0..n]
+    let points: Vec<geo.Geom> = []
+    for i in 0..n { points.push(point(xs[i], ys[i])?) }
+    time("join of every pair", .Contains, 100, n, reps) {
+        let s: u64 = 0
+        for p in points { for z in zones { if z.contains(p)? { s += 1 } } }
+        s
+    }?
+    time("join", .Contains, 100, n, reps) { geo.join(zones, points) { i, j => zones[i].contains(points[j])? }?.len() }?
+    // One zone over the whole grid, so that no envelope decides.
+    let big = geo.Builder.new()
+    big.begin(.Polygon)?
+    big.ring()?
+    for i in 0..101u64 { big.vertex(25.0 + 50.0 * zones[0].xs()[i], 25.0 + 50.0 * zones[0].ys()[i])? }
+    big.end()?
+    let one = geo.Geom.prepare(geo.Builder.finish(move big)?)
+    time("build points", .Contains, 100, n, reps) {
+        let s: u64 = 0
+        for i in 0..n { s += point(xs[i], ys[i])?.xs().len() }
+        s
+    }?
+    time("one zone", .Contains, 100, n, reps) {
+        let s: u64 = 0
+        for p in points { if one.contains(p)? { s += 1 } }
+        s
+    }?
+    time("one zone contains_point", .Contains, 100, n, reps) {
+        let s: u64 = 0
+        for i in 0..n { if one.contains_point(xs[i], ys[i])? { s += 1 } }
+        s
+    }?
+}
+
 pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.Overflow, geo.Error, geo.RelateError, BadInput } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
         let reps = if args.len() == 2 || args.len() == 3 { std.num.parse_u64(args[1])? } else { 0u64 }
         if reps == 0 {
-            std.sys.Stdio.eprintln("usage: bench FILE REPS [PAIRS]")
+            std.sys.Stdio.eprintln("usage: bench FILE REPS [PAIRS], or bench join REPS")
             return 2
+        }
+        if args[0] == "join" {
+            time_join(reps)?
+            return 0
         }
         let b = std.sys.Fs.read(args[0])?
         let at: u64 = 0

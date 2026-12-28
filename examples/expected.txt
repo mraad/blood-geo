@@ -5,6 +5,8 @@ path: 1F20F1102 crosses
 plot: FF2F11212 touches
 plot: next to the park
 grid: 9600 of 10000 points are in the park
+join: tree 0 is in plot 2
+join: tree 1 is in plot 0
 wkb: the tree is in the park: true
 wkb: 20 of 21 bytes: Error.BadLength
 open ring: Error.NotClosed

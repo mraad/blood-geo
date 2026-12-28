@@ -124,3 +124,92 @@ test "a prepared geometry ignores a hole outside its shell, as the plain one doe
     assert !p.geom().intersects(square)? && !p.intersects(square)?
     assert p.contains(at)? && p.relate(at)? == p.geom().relate(at)?
 }
+
+// Found by the comparison with GEOS: a hit or a skipped node must not hide the error.
+test "an infinite or NaN coordinate gives the error of GEOS" {
+    let down = shape(.Line, [[5.3148, 4.0926, 7.1148000000000007, 3.221, 0.9, std.f64.NEG_INFINITY]])?
+    let up = shape(.Line, [[4.4716000000000005, 0.056799999999999962, 7.5506, 4.121]])?
+    assert (try down.intersects(up)) is .Err(geo.RelateError.NonFinite)
+    let third = 0.33333333333333331
+    let odd = shape(.Polygon, [[
+        -1.0000000000000002, 0.99999999999999978, std.f64.NAN, 0.66666666666666663, 1.3333333333333333, 1.3333333333333333,
+        -1.0000000000000002, 0.99999999999999978,
+    ]])?
+    let flat = shape(.Polygon, [[
+        -third, 1.3333333333333333, 1.6666666666666667, 1.3333333333333333, 1.6666666666666676, 0.33333333333333343,
+        -third, 1.3333333333333333,
+    ]])?
+    assert (try flat.relate(odd)) is .Err(geo.RelateError.NonFinite)
+}
+
+test "a common edge counts when all other cells are full" {
+    let wide = shape(.Polygon, [box_ring(0.0, 0.0, 10.0, 4.0)])?
+    let tall = shape(.Polygon, [box_ring(3.0, -2.0, 10.0, 6.0)])?
+    assert wide.relate(tall)? == "212111212"
+    assert shape(.Polygon, [box_ring(3.0, -2.0, 7.0, 6.0)])?.relate(wide)? == "212101212"
+}
+
+/// A star with `n` corners around (0, 0), from the top. Its corners aren't on a grid, but its first one is (0, 8).
+priv fn star(n: u64) -> Vec<f64> {
+    let xy: Vec<f64> = []
+    for i in 0..n + 1 {
+        let a = 6.283185307179586 * (i % n).to_f64() / n.to_f64()
+        let r = if i % n % 2 == 0 { 8.0 } else { 5.0 }
+        xy.push(r * a.sin())
+        xy.push(r * a.cos())
+    }
+    xy
+}
+
+test "a long ring gives the same places with and without vectors" {
+    let g = shape(.Polygon, [star(200)])?
+    let p = Geom.prepare(g.clone())
+    let counts: [u64; 3] = [0, 0, 0]
+    for i in 0..41 {
+        for j in 0..41 {
+            let q = Point { x: 0.5 * i.to_f64() - 10.0, y: 0.5 * j.to_f64() - 10.0 }
+            let l = locate_in_ring(q, g.xs(), g.ys())?
+            assert locate_in_long_ring(q, g.xs(), g.ys())? == l
+            assert p.contains_point(q.x, q.y)? == (l == .Interior)
+            counts[index_of(l)] += 1
+        }
+    }
+    assert counts[0] > 300 && counts[1] >= 1 && counts[2] > 300
+}
+
+test "contains_point is contains, also for a line, a collection and values out of the usual range" {
+    let line = Geom.prepare(shape(.Line, [[0.0, 0.0, 4.0, 4.0]])?)
+    assert line.contains_point(1.0, 1.0)? && !line.contains_point(0.0, 0.0)? && !line.contains_point(1.0, 2.0)?
+    let both = Builder.new()
+    both.begin(.Collection)?
+    add(mut both, .Polygon, [box_ring(0.0, 0.0, 2.0, 2.0)])?
+    add(mut both, .Point, [[5.0, 5.0]])?
+    both.end()?
+    let c = Geom.prepare(Builder.finish(move both)?)
+    assert c.contains_point(1.0, 1.0)? && c.contains_point(5.0, 5.0)? && !c.contains_point(2.0, 1.0)?
+    let square = Geom.prepare(shape(.Polygon, [box_ring(0.0, 0.0, 2.0, 2.0)])?)
+    assert square.contains_point(1e-60, 1.0)? && !square.contains_point(1e60, 1.0)? && !square.contains_point(std.f64.NAN, 1.0)?
+}
+
+test "a join finds the pairs that a test of every pair finds" {
+    let zones: Vec<Geom> = [shape(.Polygon, [])?]
+    for i in 0..15u64 {
+        for j in 0..15u64 {
+            let x = i.to_f64()
+            let y = j.to_f64()
+            zones.push(shape(.Polygon, [box_ring(x, y, x + 1.2, y + 0.9)])?)
+        }
+    }
+    let lines: Vec<Geom> = [shape(.Line, [])?]
+    for i in 0..40u64 {
+        let x = (i * 7 % 17).to_f64() - 1.0
+        let y = (i * 5 % 16).to_f64() + 0.5
+        lines.push(shape(.Line, [[x, y, x + 1.5, y + 0.7]])?)
+    }
+    let want: Vec<(u64, u64)> = []
+    for j in 0..lines.len() { for i in 0..zones.len() { if zones[i].intersects(lines[j])? { want.push((i, j)) } } }
+    assert want.len() > 50
+    assert join(zones, lines) { i, j => zones[i].intersects(lines[j])? }? == want
+    let none: Vec<Geom> = []
+    assert join(none, lines) { _, _ => true }.is_empty()
+}

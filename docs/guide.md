@@ -2,7 +2,7 @@
 
 How to use `geo`, and how it works. All code here is also in [`examples/`](../examples), which `examples/run.sh` builds and checks.
 
-**Contents:** [Start](#start) · [Make a geometry](#make-a-geometry) · [Ask a question](#ask-a-question) · [Read the matrix](#read-the-matrix) · [Prepare](#prepare) · [Threads](#threads) · [Errors](#errors) · [How it works](#how-it-works) · [Limits](#limits)
+**Contents:** [Start](#start) · [Make a geometry](#make-a-geometry) · [Ask a question](#ask-a-question) · [Read the matrix](#read-the-matrix) · [Prepare](#prepare) · [Join](#join) · [Threads](#threads) · [Errors](#errors) · [How it works](#how-it-works) · [Limits](#limits)
 
 ## Start
 
@@ -79,6 +79,28 @@ for p in points { if zone.contains(p)? { .. } }
 A prepared geometry has the same functions and gives the same answers. [benchmarks.md](benchmarks.md) has the gain. It is large for geometries
 with many vertices, and small for simple ones.
 
+For a point that isn't a geometry yet, `zone.contains_point(x, y)` gives the same answer as `contains` without making one.
+
+## Join
+
+`geo.join` finds the pairs of two lists for which a question is true. A tree over the envelopes leaves out the pairs that can't meet.
+
+```blood
+let pairs = geo.join(plots, trees) { i, j => plots[i].contains(trees[j])? }?
+```
+
+`i` is an index in `plots` and `j` one in `trees`. The question can use a list of prepared geometries, or any other test, but it must be false for
+geometries whose envelopes don't meet. So don't ask for `disjoint`, or for `equals` of empty geometries.
+
+To divide a join over threads, make the tree once and ask it in each task:
+
+```blood
+let boxes = geo.Boxes.of(plots)
+let near = std.tasks.par_map_dynamic(trees, 256) { t => boxes.near(t) }
+```
+
+`near` gives the plots whose envelope meets that of `t`. Then ask the question for each of them.
+
 ## Threads
 
 Geometries and prepared geometries never change, so tasks can share them. `std.tasks` divides the work:
@@ -109,8 +131,11 @@ The method is RelateNG by Martin Davis, as in JTS and GEOS. Each step can decide
 3. **Points and vertices.** Points, line ends and one vertex of each ring are located in the other geometry. A ray to the right counts
    crossings. If the usual arithmetic can't tell the side of an edge, arithmetic with twice the digits does.
 4. **Edges.** Edges are grouped into chains that go in one direction, so the envelope of any part of a chain is that of its two ends. A tree over
-   the chains finds the pairs that can meet.
+   the chains finds the pairs that can meet. A chain is near the next one, so the tree needs no sort, except where GEOS's order
+   changes the result (coordinates that are infinite, NaN or extreme).
 5. **Nodes.** Where edges meet, they are sorted by angle, and the areas between them give the last cells of the matrix.
+
+For `relate` of two polygons, most cells are soon at their highest value. A later node then only counts if the two boundaries can share a line there.
 
 There is no graph of the whole geometry, so invalid input is no problem.
 

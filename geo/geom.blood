@@ -67,7 +67,13 @@ priv fn joined(a: Rect, b: Rect) -> Rect {
 }
 
 @derive(Copy)
-pub struct Ring { pub first: u64, pub count: u64, pub envelope: Rect }
+pub struct Ring {
+    pub first: u64,
+    pub count: u64,
+    pub envelope: Rect,
+    /// [[is_ccw]] of a polygon's ring. `.None` for a line or point, or if that is an error.
+    priv is_ccw: Option<bool>,
+}
 
 pub struct Elem {
     pub kind: Kind,
@@ -143,7 +149,7 @@ pub fn Builder.ring(mut b: Builder) fails { Error } {
     let .Some(at) = b.open else { fail .BadStructure }
     let kind = b.g.elems[at].kind
     if kind.is_container() || (kind != .Polygon && b.g.elems[at].ring_count > 0) { fail .BadStructure }
-    b.g.rings.push(Ring { first: b.g.xs.len(), count: 0, envelope: Rect.empty() })
+    b.g.rings.push(Ring { first: b.g.xs.len(), count: 0, envelope: Rect.empty(), is_ccw: .None })
     b.g.elems[at].ring_count += 1
 }
 
@@ -207,6 +213,9 @@ pub fn Builder.end(mut b: Builder) fails { Error } {
             let past = first + b.g.rings[r].count
             check_ring(b.g.xs[first..past], b.g.ys[first..past], kind, is_shell_empty)?
             b.g.rings[r].envelope = ring_envelope(b.g.xs[first..past], b.g.ys[first..past], kind)
+            if kind != .Polygon { continue }
+            let turns = try is_ccw(b.g.xs[first..past], b.g.ys[first..past])
+            if turns is .Ok(is_ccw) { b.g.rings[r].is_ccw = .Some(is_ccw) }
         }
         b.g.elems[at].is_empty = is_shell_empty
         b.g.elems[at].envelope = b.g.rings[from_ring].envelope
@@ -225,4 +234,16 @@ pub fn Builder.finish(move b: Builder) -> Geom fails { Error } {
     if b.open.is_some() || b.g.elems.is_empty() { fail .BadStructure }
     let Builder { g, .. } = move b
     g
+}
+
+priv fn geom_of_point(x: f64, y: f64) -> Geom {
+    let envelope = Rect { x0: x, y0: y, x1: x, y1: y }
+    Geom {
+        xs: [x],
+        ys: [y],
+        rings: [Ring { first: 0, count: 1, envelope, is_ccw: .None }],
+        elems: [Elem { kind: .Point, parent: .None, end: 1, first_ring: 0, ring_count: 1, is_empty: false, envelope }],
+        is_finite: x.is_finite() && y.is_finite(),
+        is_moderate: is_moderate(x) && is_moderate(y),
+    }
 }

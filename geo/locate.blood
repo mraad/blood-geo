@@ -248,6 +248,16 @@ priv fn locate_in_long_ring(q: Point, xs: [f64], ys: [f64]) -> Location fails { 
 priv fn block_parity(q: Point, xs: [f64], ys: [f64]) -> Option<bool> {
     let qx = std.simd.f64x4.splat(q.x)
     let qy = std.simd.f64x4.splat(q.y)
+    // Most blocks of a long ring lie above or below the ray.
+    let has_above = std.simd.boolx4.splat(false)
+    let has_below = std.simd.boolx4.splat(false)
+    for k in 0..BLOCK / 4 {
+        let y = std.simd.f64x4.load_slice(ys, 4 * k)
+        has_above = has_above | (y >= qy)
+        has_below = has_below | (y <= qy)
+    }
+    let last = ys[BLOCK]
+    if !(has_above.any() || last >= q.y) || !(has_below.any() || last <= q.y) { return .Some(false) }
     let zero = std.simd.f64x4.splat(0.0)
     let bound = std.simd.f64x4.splat(3.3306690621773724e-16)
     let odd = std.simd.boolx4.splat(false)
@@ -314,8 +324,10 @@ priv fn push_ring(mut to: Vec<Point>, g: Geom, r: u64, is_area: bool, is_shell: 
     let ring = g.rings[r]
     let first = to.len()
     for i in ring.first..ring.first + ring.count { to.push(point_at(g, i)) }
-    // Before the repeated points go: with a NaN in a ring of 4 points, only the whole ring gives the error of GEOS.
-    let is_turned = is_area && is_ccw(to.view_of()[first..])? == is_shell
+    let past = ring.first + ring.count
+    // Of the ring with its repeated points: with a NaN in a ring of 4 points, only that gives the error of GEOS.
+    let is_turned = is_area && (if ring.is_ccw is .Some(known) { known } else { is_ccw(g.xs[ring.first..past], g.ys[ring.first..past])? })
+        == is_shell
     let n = first
     for i in first..to.len() {
         if n > first && same(to[i], to[n - 1]) { continue }

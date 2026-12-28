@@ -242,15 +242,15 @@ pub fn meeting(p1: Point, p2: Point, q1: Point, q2: Point) -> Meeting fails { No
 }
 
 /// Whether a closed ring turns counter-clockwise. A flat ring gives false.
-pub fn is_ccw(ring: [Point]) -> bool fails { NonFinite } {
-    if ring.len() < 4 { return false }
-    let m = ring.len() - 1
+pub fn is_ccw(xs: [f64], ys: [f64]) -> bool fails { NonFinite } {
+    if ys.len() < 4 { return false }
+    let m = ys.len() - 1
     // The last rising segment that reaches the highest y, then the next falling one.
     let hi: u64 = 0
-    let top = ring[0].y
-    let prev = ring[0].y
+    let top = ys[0]
+    let prev = ys[0]
     for i in 1..=m {
-        let y = ring[i].y
+        let y = ys[i]
         if y > prev && y >= top {
             hi = i
             top = y
@@ -259,11 +259,12 @@ pub fn is_ccw(ring: [Point]) -> bool fails { NonFinite } {
     }
     if hi == 0 { return false }
     let low = (hi + 1) % m
-    while low != hi && ring[low].y == top { low = (low + 1) % m }
-    let up = ring[hi]
-    let up_low = ring[hi - 1]
-    let down_low = ring[low]
-    let down = ring[if low > 0 { low - 1 } else { m - 1 }]
+    while low != hi && ys[low] == top { low = (low + 1) % m }
+    let up = Point { x: xs[hi], y: ys[hi] }
+    let up_low = Point { x: xs[hi - 1], y: ys[hi - 1] }
+    let down_low = Point { x: xs[low], y: ys[low] }
+    let before = if low > 0 { low - 1 } else { m - 1 }
+    let down = Point { x: xs[before], y: ys[before] }
     if same(up, down) {
         if same(up_low, up) || same(down_low, up) || same(up_low, down_low) { return false }
         return orientation(up_low, up, down_low)? == 1

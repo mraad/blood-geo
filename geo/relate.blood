@@ -311,6 +311,26 @@ fails { NonFinite, RelateError } {
     p.known is .None
 }
 
+/// Two areas, and all cells have their highest value, except that of the two boundaries.
+priv fn is_full(p: Progress) -> bool {
+    p.op == .Relate && p.dim_a == 2 && p.dim_b == 2 && p.cells[II] == 2 && p.cells[IE] == 2 && p.cells[EI] == 2
+        && p.cells[IB] == 1 && p.cells[BI] == 1 && p.cells[BE] == 1 && p.cells[EB] == 1 && p.cells[BB] >= 0
+}
+
+/// Whether an edge of one section can have the direction of an edge of the other. Only then the two boundaries can share a line.
+/// True also if a section isn't one of an area with two edges, for [[star_of]] to decide.
+priv fn share_direction(u: Section, v: Section) -> bool fails { NonFinite, RelateError } {
+    if u.side == v.side || !u.is_area || !v.is_area { return true }
+    let .Some(u0) = u.before else { return true }
+    let .Some(u1) = u.after else { return true }
+    let .Some(v0) = v.before else { return true }
+    let .Some(v1) = v.after else { return true }
+    let o = u.at
+    if same(o, u0) || same(o, u1) || same(o, v0) || same(o, v1) { return true }
+    compare_angles(o, u0, v0)? == 0 || compare_angles(o, u0, v1)? == 0 || compare_angles(o, u1, v0)? == 0
+        || compare_angles(o, u1, v1)? == 0
+}
+
 /// The cells from the edges around one node.
 priv fn raise_node(mut p: Progress, ga: Geom, a: Side, gb: Geom, b: Side, sections: [Section])
 fails { NonFinite, RelateError } {
@@ -496,6 +516,8 @@ fails { NonFinite, RelateError } {
             group.push(found[first + 1].clone())
             i += 1
         }
+        // With a NaN, the node can still give an error.
+        if is_finite && group.len() == 2 && is_full(p) && !share_direction(group[0], group[1])? { continue }
         if is_finite {
             group.sort_by { a, b => compare_sections(a, b) }
         } else {
@@ -527,7 +549,7 @@ fails { NonFinite, RelateError } {
         return true
     }
     if xa.edges.chains.is_empty() || xb.edges.chains.is_empty() { return true }
-    xa.tree = chain_tree(xa.edges)
+    xa.tree = chain_tree(xa.edges, is_in_order)
     if is_noded { xa.vertices = vertex_table(xa.edges) }
     meet_by_tree(mut p, ga, a, xa, gb, b, move xb, box, is_noded)?
 }
@@ -540,7 +562,7 @@ priv fn meet_in_order(mut p: Progress, s: Engine) fails { NonFinite, RelateError
     let envelopes: Vec<Rect> = Vec.with_capacity(na + nb)
     for c in s.xa.edges.chains { envelopes.push(c.envelope) }
     for c in s.xb.edges.chains { envelopes.push(c.envelope) }
-    let t = tree_over(envelopes)
+    let t = tree_over(envelopes, true)
     for i in 0..t.leaf_count {
         let c = t.nodes[i].first
         let u = if c < na { ChainOf { is_a: true, index: c } } else { ChainOf { is_a: false, index: c - na } }
@@ -575,7 +597,7 @@ priv fn meet_by_tree(
     }
     if p.known.is_some() { return true }
     if is_noded {
-        xb.tree = chain_tree(xb.edges)
+        xb.tree = chain_tree(xb.edges, false)
         if !self_crossings(mut found, ga, xa, box)? || !self_crossings(mut found, gb, xb, box)? { return false }
         if !found.is_empty() { xb.vertices = vertex_table(xb.edges) }
     }
@@ -629,6 +651,9 @@ priv fn run(mut p: Progress, a: Geom, b: Geom, is_in_order: bool) -> Option<bool
         if is_rectangle(b) { return .Some(rectangle_meets(b, a, .None)?) }
     }
     let is_finite = a.is_finite && b.is_finite
+    if is_finite && a.elems[0].kind == .Polygon && !a.elems[0].is_empty && is_one_point(b) && follows_from_point(p) {
+        return .Some(answer_from_point(p, locate_in_polygon(a, .None, 0, point_at(b, 0))?))
+    }
     let sa = side_of(a, is_finite)
     let sb = side_of(b, is_finite)
     p.dim_a = sa.real_dim
@@ -660,15 +685,24 @@ priv fn run_prepared(mut p: Progress, a: Prepared, b: Geom) -> Option<bool> fail
 /// One point against a polygon or a multipolygon needs no matrix.
 priv fn point_in_prepared(p: Progress, a: Prepared, b: Geom) -> Option<bool> fails { NonFinite, RelateError } {
     if !a.side.has_areas || a.geom.elems[0].kind == .Collection { return .None }
-    if b.elems[0].kind != .Point || b.elems[0].is_empty { return .None }
-    if !(p.op == .Intersects || p.op == .Disjoint || p.op == .Contains || p.op == .Covers || p.op == .Touches) { return .None }
-    let l = locate_on_polygons(a.geom, a.side, point_at(b, 0), .None)?
-    .Some(match p.op {
+    if !is_one_point(b) || !follows_from_point(p) { return .None }
+    .Some(answer_from_point(p, locate_on_polygons(a.geom, a.side, point_at(b, 0), .None)?))
+}
+
+priv fn is_one_point(g: Geom) -> bool { g.elems[0].kind == .Point && !g.elems[0].is_empty }
+
+/// Whether the place of a point in an area is enough for the answer.
+priv fn follows_from_point(p: Progress) -> bool {
+    p.op == .Intersects || p.op == .Disjoint || p.op == .Contains || p.op == .Covers || p.op == .Touches
+}
+
+priv fn answer_from_point(p: Progress, l: Location) -> bool {
+    match p.op {
         .Contains => l == .Interior,
         .Touches => l == .Boundary,
         .Disjoint => l == .Exterior,
         _ => l != .Exterior,
-    })
+    }
 }
 
 priv fn finish(mut p: Progress, ga: Geom, a: Side, gb: Geom, b: Side, is_in_order: bool) -> Option<bool>
@@ -722,7 +756,7 @@ priv fn test_prepared(op: Predicate, a: Prepared, b: Geom) -> bool fails { Relat
 }
 
 priv fn matrix_text(p: Progress) -> str {
-    let out = ""
+    let out = str.with_capacity(9)
     for c in p.cells { out.push(if c < 0 { "F" } else if c == 0 { "0" } else if c == 1 { "1" } else { "2" }) }
     out
 }
@@ -745,7 +779,7 @@ pub fn Geom.prepare(move g: Geom) -> Prepared {
     match move all_edges {
         .Ok(edges) => {
             let x = index_of_edges(move edges)
-            x.tree = chain_tree(x.edges)
+            x.tree = chain_tree(x.edges, false)
             x.vertices = vertex_table(x.edges)
             x.slabs = slabs_of(g)
             side.index = .Some(move x)
@@ -806,6 +840,16 @@ pub fn Prepared.crosses(a: Prepared, b: Geom) -> bool fails { RelateError } { te
 pub fn Prepared.within(a: Prepared, b: Geom) -> bool fails { RelateError } { test_prepared(.Within, a, b)? }
 
 pub fn Prepared.contains(a: Prepared, b: Geom) -> bool fails { RelateError } { test_prepared(.Contains, a, b)? }
+
+/// `contains` for a point that has no [[Geom]] yet.
+pub fn Prepared.contains_point(a: Prepared, x: f64, y: f64) -> bool fails { RelateError } {
+    let is_simple = a.side.index.is_some() && a.side.has_areas && a.geom.elems[0].kind != .Collection
+    if !is_simple || !is_moderate(x) || !is_moderate(y) { return a.contains(geom_of_point(x, y))? }
+    try { locate_on_polygons(a.geom, a.side, Point { x, y }, .None)? == .Interior } catch {
+        NonFinite {} => fail RelateError.NonFinite,
+        _ => ?,
+    }
+}
 
 pub fn Prepared.overlaps(a: Prepared, b: Geom) -> bool fails { RelateError } { test_prepared(.Overlaps, a, b)? }
 

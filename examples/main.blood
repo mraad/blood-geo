@@ -1,4 +1,4 @@
-/// Four short examples: predicates, one prepared geometry with many points on threads, WKB, and errors.
+/// Five short examples: predicates, one prepared geometry with many points on threads, a join, WKB, and errors.
 namespace examples
 
 /// The matrix of the park and another geometry, and some predicates that are true.
@@ -42,6 +42,20 @@ priv fn many_points() needs { std.sys.Stdio, std.tasks.Tasks } fails { geo.Error
     std.sys.Stdio.write_out("grid: $inside of $n points are in the park\n")?
 }
 
+/// Which trees stand in which plots. The join asks only about pairs with envelopes that meet.
+priv fn join() needs { std.sys.Stdio } fails { geo.Error, geo.RelateError, std.sys.IoError } {
+    let plots: Vec<geo.Geom> = []
+    for i in 0..3u64 {
+        let x = 10.0 * i.to_f64()
+        plots.push(shape(.Polygon, [x, 0.0, x + 10.0, 0.0, x + 10.0, 10.0, x, 10.0, x, 0.0])?)
+    }
+    let trees = [shape(.Point, [25.0, 5.0])?, shape(.Point, [3.0, 4.0])?, shape(.Point, [50.0, 5.0])?]
+    let pairs = geo.join(plots, trees) { i, j => plots[i].contains(trees[j])? }?
+    for (i, j) in pairs {
+        std.sys.Stdio.write_out("join: tree $j is in plot $i\n")?
+    }
+}
+
 /// Reads a geometry from WKB, the format of databases and of GEOS.
 priv fn wkb() needs { std.sys.Stdio } fails { geo.Error, geo.RelateError, std.sys.IoError } {
     let b = std.bytes.Bytes.with_capacity(21)
@@ -74,6 +88,7 @@ pub fn main() -> u8 fails { geo.Error, geo.RelateError, std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         predicates()?
         many_points()?
+        join()?
         wkb()?
         errors()?
         0

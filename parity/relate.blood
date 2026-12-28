@@ -150,7 +150,10 @@ priv fn code_of_matrix(r: Result<str, geo.RelateError>) -> u32 {
 priv fn answer(a: geo.Prepared, b: geo.Geom, k: u64) -> u32 {
     let plain = if k == 10 { code_of_matrix(try a.geom().relate(b)) } else { code_of(try ask(a.geom(), b, k)) }
     let prepared = if k == 10 { code_of_matrix(try a.relate(b)) } else { code_of(try ask_prepared(a, b, k)) }
-    if plain == prepared { plain } else { NOT_EQUAL }
+    if plain != prepared { return NOT_EQUAL }
+    let e = b.elems()[0]
+    if k == 6 && e.kind == .Point && !e.is_empty && code_of(try a.contains_point(b.xs()[0], b.ys()[0])) != plain { return NOT_EQUAL }
+    plain
 }
 
 /// 21 answers for (A, B), and then 21 for (B, A), for each case.
