@@ -1,0 +1,129 @@
+/// The model and its construction rules. `parity/run.sh` compares both with GEOS.
+namespace geo
+
+priv fn header(mut b: std.bytes.Bytes, code: u32, count: u32) {
+    b.push_byte(1)
+    b.push_u32_le(code)
+    b.push_u32_le(count)
+}
+
+priv fn point_wkb(mut b: std.bytes.Bytes, x: f64, y: f64) {
+    b.push_byte(1)
+    b.push_u32_le(1)
+    b.push_u64_le(x.to_bits())
+    b.push_u64_le(y.to_bits())
+}
+
+priv fn refused(b: [u8]) -> Option<Error> { (try Geom.from_wkb(b)).err() }
+
+/// GEOMETRYCOLLECTION (MULTIPOINT (EMPTY, (3 4)), POLYGON ((0 0, 9 0, 9 9, 0 0), EMPTY), LINESTRING EMPTY)
+priv fn mixed() -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    header(mut b, 7, 3)
+    header(mut b, 4, 2)
+    point_wkb(mut b, std.f64.NAN, std.f64.NAN)
+    point_wkb(mut b, 3.0, 4.0)
+    header(mut b, 3, 2)
+    b.push_u32_le(4)
+    let shell: [f64; 8] = [0.0, 0.0, 9.0, 0.0, 9.0, 9.0, 0.0, 0.0]
+    for v in shell { b.push_u64_le(v.to_bits()) }
+    b.push_u32_le(0)
+    header(mut b, 2, 0)
+    b
+}
+
+test "a collection keeps its parts in document order" {
+    let b = mixed()
+    let g = Geom.from_wkb(b.view_of())?
+    let kinds = [e.kind for e in g.elems()]
+    assert kinds == [Kind.Collection, .MultiPoint, .Point, .Point, .Polygon, .Line]
+    assert [e.end for e in g.elems()] == [6, 4, 3, 4, 5, 6]
+    assert [e.is_empty for e in g.elems()] == [false, false, true, false, false, true]
+    assert g.elems()[3].parent == .Some(1)
+    assert g.elems()[0].parent == .None
+    assert [r.count for r in g.rings()] == [0, 1, 4, 0, 0]
+    let r = g.elems()[0].envelope
+    assert r.x0 == 0.0 && r.y0 == 0.0 && r.x1 == 9.0 && r.y1 == 9.0
+    assert g.elems()[5].envelope.is_empty()
+    assert g.is_finite() && g.is_moderate()
+}
+
+test "WKB of a collection, cut at any byte or with one more, is an error" {
+    let b = mixed()
+    for n in 0..b.len() { assert refused(b.view_of()[0..n]) == .Some(.BadLength) }
+    b.push_byte(0)
+    assert refused(b.view_of()) == .Some(.BadLength)
+}
+
+test "WKB with an SRID, an unknown type or a huge count is an error" {
+    let srid = std.bytes.Bytes.new()
+    header(mut srid, 0x2000_0001, 4326)
+    assert refused(srid.view_of()) == .Some(.NotSupported)
+    let zero = std.bytes.Bytes.new()
+    header(mut zero, 0, 0)
+    assert refused(zero.view_of()) == .Some(.NotSupported)
+    for code in 2..=7u32 {
+        let huge = std.bytes.Bytes.new()
+        header(mut huge, code, std.u32.MAX)
+        assert refused(huge.view_of()) == .Some(.BadLength)
+    }
+}
+
+priv fn nested(levels: u64) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    for i in 0..levels { header(mut b, 7, if i + 1 < levels { 1 } else { 0 }) }
+    b
+}
+
+test "WKB can nest 64 levels, and 100,000 levels are an error" {
+    let deepest = nested(MAX_DEPTH)
+    assert Geom.from_wkb(deepest.view_of())?.elems().len() == MAX_DEPTH
+    let deeper = nested(MAX_DEPTH + 1)
+    assert refused(deeper.view_of()) == .Some(.TooDeep)
+    let bomb = nested(100000)
+    assert refused(bomb.view_of()) == .Some(.TooDeep)
+}
+
+priv fn built(kind: Kind, xy: [f64]) -> Geom fails { Error } {
+    let b = Builder.new()
+    b.begin(kind)?
+    b.ring()?
+    for i in 0..xy.len() / 2 { b.vertex(xy[2 * i], xy[2 * i + 1])? }
+    b.end()?
+    Builder.finish(move b)?
+}
+
+test "the builder has the construction rules of GEOS" {
+    assert (try built(.Line, [1.0, 1.0])).err() == .Some(.BadCount)
+    assert (try built(.Point, [1.0, 1.0, 1.0, 1.0])).err() == .Some(.BadCount)
+    assert (try built(.LinearRing, [1.0, 1.0, 1.0, 1.0])).err() == .Some(.BadCount)
+    assert (try built(.LinearRing, [1.0, 1.0, 2.0, 2.0, 1.0, 1.5])).err() == .Some(.NotClosed)
+    assert (try built(.LinearRing, [1.0, 1.0, 2.0, 2.0, 1.0, 1.0])).is_ok()
+    let nan = std.f64.NAN
+    assert (try built(.Polygon, [nan, 1.0, 2.0, 2.0, 3.0, 2.0, nan, 1.0])).err() == .Some(.NotClosed)
+    assert (try built(.MultiPoint, [1.0, 1.0])).err() == .Some(.BadStructure)
+}
+
+test "the builder refuses calls out of order" {
+    let b = Builder.new()
+    assert (try b.end()).is_err()
+    assert (try b.ring()).is_err()
+    assert (try b.vertex(1.0, 1.0)).is_err()
+    b.begin(.MultiPolygon)?
+    assert (try b.begin(.Line)).err() == .Some(.BadStructure)
+    assert (try Builder.finish(move b)).is_err()
+    let two = Builder.new()
+    two.begin(.Point)?
+    two.end()?
+    assert (try two.begin(.Point)).err() == .Some(.BadStructure)
+}
+
+test "a line of NaN values has an infinite envelope, and is not finite" {
+    let nan = std.f64.NAN
+    let g = built(.Line, [nan, 1.0, nan, 2.0])?
+    let r = g.elems()[0].envelope
+    assert r.x0 == std.f64.NEG_INFINITY && r.x1 == std.f64.INFINITY && r.y0 == 1.0 && r.y1 == 2.0
+    assert !g.is_finite() && !g.is_moderate()
+    let big = built(.Point, [1e60, 0.0])?
+    assert big.is_finite() && !big.is_moderate()
+}

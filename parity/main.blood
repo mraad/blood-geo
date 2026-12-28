@@ -1,0 +1,105 @@
+/// `parity < records > answers`: reads WKB records, and writes what `geo.Geom` makes of them.
+/// `parity/wkb.c` describes both formats.
+namespace parity
+
+@derive(Copy, Show)
+priv struct BadInput { priv at: u64 }
+
+priv fn code(e: geo.Error) -> u64 {
+    match e {
+        .NotSupported => 1,
+        .BadLength => 2,
+        .TooDeep => 3,
+        .NotFinite => 4,
+        .NotClosed => 5,
+        .BadCount => 6,
+        .BadStructure => 7,
+    }
+}
+
+priv fn kind_code(k: geo.Kind) -> u64 {
+    match k {
+        .Point => 0,
+        .Line => 1,
+        .LinearRing => 2,
+        .Polygon => 3,
+        .MultiPoint => 4,
+        .MultiLine => 5,
+        .MultiPolygon => 6,
+        .Collection => 7,
+    }
+}
+
+priv fn push_f64(mut out: Vec<u64>, v: f64) { out.push(if v.is_nan() { 0x7ff8_0000_0000_0000 } else { v.to_bits() }) }
+
+priv fn push_rect(mut out: Vec<u64>, r: geo.Rect) {
+    push_f64(mut out, r.x0)
+    push_f64(mut out, r.y0)
+    push_f64(mut out, r.x1)
+    push_f64(mut out, r.y1)
+}
+
+priv fn member_count(elems: [geo.Elem], at: u64) -> u64 {
+    let n: u64 = 0
+    let i = at + 1
+    while i < elems[at].end {
+        i = elems[i].end
+        n += 1
+    }
+    n
+}
+
+priv fn describe(g: geo.Geom) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let elems = g.elems()
+    for i in 0..elems.len() {
+        let e = elems[i]
+        out.push(kind_code(e.kind))
+        out.push(if e.parent is .Some(up) { up + 1 } else { 0 })
+        out.push(if e.is_empty { 1 } else { 0 })
+        push_rect(mut out, e.envelope)
+        if e.kind.is_container() {
+            out.push(member_count(elems, i))
+            continue
+        }
+        out.push(e.ring_count)
+        for r in g.rings()[e.first_ring..e.first_ring + e.ring_count] {
+            out.push(r.count)
+            push_rect(mut out, r.envelope)
+            for v in r.first..r.first + r.count {
+                push_f64(mut out, g.xs()[v])
+                push_f64(mut out, g.ys()[v])
+            }
+        }
+    }
+    out
+}
+
+pub fn main() fails { std.sys.IoError, BadInput } {
+    provide { std.sys.SystemStdio } {
+        let input = std.sys.Stdio.read_all_bytes(std.u64.MAX)?
+        let b = input.view_of()
+        let out = std.bytes.Bytes.new()
+        let at: u64 = 0
+        while at < b.len() {
+            if b.len() - at < 4 { fail BadInput { at } }
+            let len = std.bytes.load_u32_le(b, at).to_u64()
+            at += 4
+            if b.len() - at < len { fail BadInput { at } }
+            match try geo.Geom.from_wkb(b[at..at + len]) {
+                .Ok(g) => {
+                    let words = describe(g)
+                    out.push_u64_le(0)
+                    out.push_u64_le(words.len())
+                    for w in words { out.push_u64_le(w) }
+                }
+                .Err(e) => {
+                    out.push_u64_le(code(e))
+                    out.push_u64_le(0)
+                }
+            }
+            at += len
+        }
+        std.sys.Stdio.write_out(out.view_of())?
+    }
+}

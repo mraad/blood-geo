@@ -1,4 +1,4 @@
-/// `smoke`: the feasibility checks of `geo`. Only this package links GEOS.
+/// `smoke`: the feasibility checks of `geo`. Of the Blood packages, only this one links GEOS.
 Package {
     name: "smoke"
     entry: "smoke.main"

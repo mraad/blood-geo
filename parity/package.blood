@@ -1,0 +1,7 @@
+/// `parity`: answers the cases of the GEOS comparison. It doesn't link GEOS.
+Package {
+    name: "parity"
+    entry: "parity.main"
+    caps: [.Stdio]
+    deps: [Dep { name: "geo", caps: [] }]
+}

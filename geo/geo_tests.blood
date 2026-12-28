@@ -13,7 +13,7 @@ priv fn wkb(xy: [f64]) -> Vec<u8> {
     std.bytes.Bytes.into_vec(move b)
 }
 
-priv fn refusal(b: [u8]) -> Option<WkbError> {
+priv fn refusal(b: [u8]) -> Option<Error> {
     match try Polygon.from_wkb(b) {
         .Ok(_) => .None,
         .Err(e) => .Some(e),

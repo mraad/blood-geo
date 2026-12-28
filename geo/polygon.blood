@@ -2,16 +2,11 @@
 /// The same algorithms as `zenc-geo/native.zc`.
 namespace geo
 
-@derive(Copy, Eq, Show)
-pub enum WkbError { NotSupported, BadLength, NotClosed, NotFinite }
-
 /// A closed ring of at least 4 vertices, all finite, as interleaved x and y.
 pub struct Polygon { priv xy: Vec<f64> }
 
-priv fn f64_at(b: [u8], at: u64) -> f64 { std.f64.from_bits(std.bytes.load_u64_le(b, at)) }
-
 /// Little-endian WKB Point.
-pub fn Point.from_wkb(b: [u8]) -> Point fails { WkbError } {
+pub fn Point.from_wkb(b: [u8]) -> Point fails { Error } {
     if b.len() != 21 { fail .BadLength }
     if b[0] != 1 || std.bytes.load_u32_le(b, 1) != 1 { fail .NotSupported }
     let p = Point { x: f64_at(b, 5), y: f64_at(b, 13) }
@@ -20,7 +15,7 @@ pub fn Point.from_wkb(b: [u8]) -> Point fails { WkbError } {
 }
 
 /// Little-endian WKB Polygon with one ring.
-pub fn Polygon.from_wkb(b: [u8]) -> Polygon fails { WkbError } {
+pub fn Polygon.from_wkb(b: [u8]) -> Polygon fails { Error } {
     if b.len() < 13 { fail .BadLength }
     if b[0] != 1 || std.bytes.load_u32_le(b, 1) != 3 || std.bytes.load_u32_le(b, 5) != 1 { fail .NotSupported }
     let count = std.bytes.load_u32_le(b, 9).to_u64()

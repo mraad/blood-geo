@@ -39,13 +39,13 @@ priv fn bench(imp: str, op: str, n: u64, reps: u64, f: () -> f64 fails E) needs 
     std.sys.Stdio.write_out("$imp,$op,$n,$med,$low,$sum\n")?
 }
 
-priv fn load(polys: [u8], recs: [Rec]) -> Vec<geo.Polygon> fails { geo.WkbError } {
+priv fn load(polys: [u8], recs: [Rec]) -> Vec<geo.Polygon> fails { geo.Error } {
     let out: Vec<geo.Polygon> = Vec.with_capacity(recs.len())
     for r in recs { out.push(geo.Polygon.from_wkb(polys[r.at..r.at + r.len])?) }
     out
 }
 
-priv fn load_points(b: [u8]) -> Vec<geo.Point> fails { geo.WkbError, BadInput } {
+priv fn load_points(b: [u8]) -> Vec<geo.Point> fails { geo.Error, BadInput } {
     let out: Vec<geo.Point> = []
     for r in records(b)? { out.push(geo.Point.from_wkb(b[r.at..r.at + r.len])?) }
     out
@@ -57,7 +57,7 @@ priv fn count_inside(g: geo.Polygon, pts: [geo.Point]) -> u64 {
     k
 }
 
-priv fn run_native(polys: [u8], recs: [Rec], pts: [geo.Point], reps: u64) needs { std.sys.Stdio } fails { geo.WkbError, std.sys.IoError } {
+priv fn run_native(polys: [u8], recs: [Rec], pts: [geo.Point], reps: u64) needs { std.sys.Stdio } fails { geo.Error, std.sys.IoError } {
     let n = recs.len()
     let per = pts.len() / n
     bench("blood-native", "load", n, reps) { load(polys, recs)?.len().to_f64() }?
@@ -88,7 +88,7 @@ priv fn run_native(polys: [u8], recs: [Rec], pts: [geo.Point], reps: u64) needs 
 }
 
 /// Point in polygon on the threads that `BLOOD_THREADS` sets. The checksum is the count.
-priv fn run_threads(polys: [u8], recs: [Rec], pts: [geo.Point], reps: u64) needs { std.sys.Stdio, std.tasks.Tasks } fails { geo.WkbError, std.sys.IoError } {
+priv fn run_threads(polys: [u8], recs: [Rec], pts: [geo.Point], reps: u64) needs { std.sys.Stdio, std.tasks.Tasks } fails { geo.Error, std.sys.IoError } {
     let n = recs.len()
     let per = pts.len() / n
     let gs = load(polys, recs)?
@@ -151,7 +151,7 @@ priv fn run_primitives() needs { std.sys.Stdio } fails { BadInput, std.sys.IoErr
     std.sys.Stdio.write_out(out.view_of())?
 }
 
-pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.Overflow, geo.WkbError, BadInput, GeosFailed } {
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.Overflow, geo.Error, BadInput, GeosFailed } {
     provide { std.sys.Host, std.tasks.PoolTasks, Geos } {
         let args = std.os.args()
         if args.len() == 1 && args[0] == "primitives" {

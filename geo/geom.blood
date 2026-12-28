@@ -1,0 +1,212 @@
+/// All 2D geometry types in flat arrays, read-only once built. Ported from `zenc-geo/relate/geom.zc`.
+///
+/// `elems` has the nested structure in document order: a container comes before its members, and
+/// `end` is the index after its last descendant. A point, line or polygon owns a run of `rings` (a
+/// point or line has exactly one), and a ring owns a run of coordinates. x and y are apart, so one
+/// vector load gives several vertices.
+namespace geo
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    /// Big-endian WKB, or a type with Z, M or an SRID.
+    NotSupported,
+    /// Bytes are missing, or left over.
+    BadLength,
+    /// Collections nested deeper than [[MAX_DEPTH]].
+    TooDeep,
+    NotFinite,
+    /// The first and last vertex of a ring differ. A NaN differs from itself.
+    NotClosed,
+    /// Too few or too many coordinates for the type, or a hole in an empty shell.
+    BadCount,
+    /// A type that its container can't hold, or a call out of order.
+    BadStructure,
+}
+
+/// In the order of the type numbers of the GEOS C API.
+@derive(Copy, Eq, Show)
+pub enum Kind { Point, Line, LinearRing, Polygon, MultiPoint, MultiLine, MultiPolygon, Collection }
+
+pub fn Kind.is_container(k: Kind) -> bool { k is .MultiPoint | .MultiLine | .MultiPolygon | .Collection }
+
+priv fn Kind.holds(k: Kind, member: Kind) -> bool {
+    match k {
+        .Collection => true,
+        .MultiPoint => member == .Point,
+        .MultiLine => member == .Line || member == .LinearRing,
+        .MultiPolygon => member == .Polygon,
+        .Point | .Line | .LinearRing | .Polygon => false,
+    }
+}
+
+/// An envelope. That of an empty geometry holds NaN, so every comparison with it is false.
+@derive(Copy)
+pub struct Rect { pub x0: f64, pub y0: f64, pub x1: f64, pub y1: f64 }
+
+pub fn Rect.empty() -> Rect { Rect { x0: std.f64.NAN, y0: std.f64.NAN, x1: std.f64.NAN, y1: std.f64.NAN } }
+
+pub fn Rect.is_empty(r: Rect) -> bool { r.x1.is_nan() }
+
+/// As in GEOS, a NaN in `b` doesn't change a limit, but an empty `a` takes all of `b`.
+priv fn joined(a: Rect, b: Rect) -> Rect {
+    if a.is_empty() { return b }
+    Rect { x0: least(a.x0, b.x0), y0: least(a.y0, b.y0), x1: greatest(a.x1, b.x1), y1: greatest(a.y1, b.y1) }
+}
+
+@derive(Copy)
+pub struct Ring { pub first: u64, pub count: u64, pub envelope: Rect }
+
+pub struct Elem {
+    pub kind: Kind,
+    /// The container, `.None` at the top.
+    pub parent: Option<u64>,
+    /// The index after the last descendant.
+    pub end: u64,
+    pub first_ring: u64,
+    pub ring_count: u64,
+    pub is_empty: bool,
+    pub envelope: Rect,
+}
+
+pub struct Geom {
+    priv xs: Vec<f64>,
+    priv ys: Vec<f64>,
+    priv rings: Vec<Ring>,
+    priv elems: Vec<Elem>,
+    priv is_finite: bool,
+    priv is_moderate: bool,
+}
+
+pub fn Geom.xs(g: Geom) -> [f64] { g.xs.view_of() }
+
+pub fn Geom.ys(g: Geom) -> [f64] { g.ys.view_of() }
+
+pub fn Geom.rings(g: Geom) -> [Ring] { g.rings.view_of() }
+
+/// The first element is the geometry itself.
+pub fn Geom.elems(g: Geom) -> [Elem] { g.elems.view_of() }
+
+/// No coordinate is a NaN or an infinity.
+pub fn Geom.is_finite(g: Geom) -> bool { g.is_finite }
+
+/// Each coordinate is 0, or 1e-50 to 1e50 without its sign, so products can't overflow or underflow.
+pub fn Geom.is_moderate(g: Geom) -> bool { g.is_moderate }
+
+/// Makes one geometry, with the construction rules of GEOS. After an error, drop the builder.
+pub struct Builder {
+    priv g: Geom,
+    priv open: Option<u64>,
+}
+
+pub fn Builder.new() -> Builder {
+    Builder { g: Geom { xs: [], ys: [], rings: [], elems: [], is_finite: true, is_moderate: true }, open: .None }
+}
+
+/// Opens a geometry, inside the open container if there is one.
+pub fn Builder.begin(mut b: Builder, kind: Kind) fails { Error } {
+    if b.open is .Some(at) {
+        if !b.g.elems[at].kind.holds(kind) { fail .BadStructure }
+    } else if !b.g.elems.is_empty() {
+        fail .BadStructure
+    }
+    let at = b.g.elems.len()
+    b.g.elems.push(Elem {
+        kind,
+        parent: b.open,
+        end: at + 1,
+        first_ring: b.g.rings.len(),
+        ring_count: 0,
+        is_empty: true,
+        envelope: Rect.empty(),
+    })
+    b.open = .Some(at)
+}
+
+/// Starts the coordinates of the open point or line, or the next ring of the open polygon, shell first.
+pub fn Builder.ring(mut b: Builder) fails { Error } {
+    let .Some(at) = b.open else { fail .BadStructure }
+    let kind = b.g.elems[at].kind
+    if kind.is_container() || (kind != .Polygon && b.g.elems[at].ring_count > 0) { fail .BadStructure }
+    b.g.rings.push(Ring { first: b.g.xs.len(), count: 0, envelope: Rect.empty() })
+    b.g.elems[at].ring_count += 1
+}
+
+priv fn is_moderate(v: f64) -> bool { v == 0.0 || (v.abs() >= 1e-50 && v.abs() <= 1e50) }
+
+/// Adds a vertex to the last ring.
+pub fn Builder.vertex(mut b: Builder, x: f64, y: f64) fails { Error } {
+    let .Some(at) = b.open else { fail .BadStructure }
+    if b.g.elems[at].ring_count == 0 { fail .BadStructure }
+    b.g.xs.push(x)
+    b.g.ys.push(y)
+    if !x.is_finite() || !y.is_finite() { b.g.is_finite = false }
+    if !is_moderate(x) || !is_moderate(y) { b.g.is_moderate = false }
+    let last = b.g.rings.len() - 1
+    b.g.rings[last].count += 1
+}
+
+/// The least and greatest value. With only NaN values GEOS swaps the two limits, and the range is infinite.
+priv fn range(vs: [f64]) -> (f64, f64) {
+    let lo = std.f64.INFINITY
+    let hi = std.f64.NEG_INFINITY
+    for v in vs {
+        lo = least(lo, v)
+        hi = greatest(hi, v)
+    }
+    if lo > hi { (hi, lo) } else { (lo, hi) }
+}
+
+priv fn ring_envelope(xs: [f64], ys: [f64], kind: Kind) -> Rect {
+    if xs.is_empty() { return Rect.empty() }
+    if kind == .Point { return Rect { x0: xs[0], y0: ys[0], x1: xs[0], y1: ys[0] } }
+    let (x0, x1) = range(xs)
+    let (y0, y1) = range(ys)
+    Rect { x0, y0, x1, y1 }
+}
+
+priv fn check_ring(xs: [f64], ys: [f64], kind: Kind, is_shell_empty: bool) fails { Error } {
+    let n = xs.len()
+    if n == 0 { return }
+    match kind {
+        .Point => { if n > 1 { fail .BadCount } }
+        .Line => { if n == 1 { fail .BadCount } }
+        .Polygon | .LinearRing => {
+            if xs[0] != xs[n - 1] || ys[0] != ys[n - 1] { fail .NotClosed }
+            if n < 3 || is_shell_empty { fail .BadCount }
+        }
+        .MultiPoint | .MultiLine | .MultiPolygon | .Collection => { fail .BadStructure }
+    }
+}
+
+/// Closes the open geometry. A point, line or polygon without a ring is empty.
+pub fn Builder.end(mut b: Builder) fails { Error } {
+    let .Some(at) = b.open else { fail .BadStructure }
+    let kind = b.g.elems[at].kind
+    if !kind.is_container() {
+        if b.g.elems[at].ring_count == 0 { b.ring()? }
+        let from_ring = b.g.elems[at].first_ring
+        let is_shell_empty = b.g.rings[from_ring].count == 0
+        for r in from_ring..b.g.rings.len() {
+            let first = b.g.rings[r].first
+            let past = first + b.g.rings[r].count
+            check_ring(b.g.xs[first..past], b.g.ys[first..past], kind, is_shell_empty)?
+            b.g.rings[r].envelope = ring_envelope(b.g.xs[first..past], b.g.ys[first..past], kind)
+        }
+        b.g.elems[at].is_empty = is_shell_empty
+        b.g.elems[at].envelope = b.g.rings[from_ring].envelope
+    }
+    b.g.elems[at].end = b.g.elems.len()
+    let parent = b.g.elems[at].parent
+    b.open = parent
+    if parent is .Some(up) {
+        b.g.elems[up].is_empty = b.g.elems[up].is_empty && b.g.elems[at].is_empty
+        b.g.elems[up].envelope = joined(b.g.elems[up].envelope, b.g.elems[at].envelope)
+    }
+}
+
+/// The geometry, if it is complete.
+pub fn Builder.finish(move b: Builder) -> Geom fails { Error } {
+    if b.open.is_some() || b.g.elems.is_empty() { fail .BadStructure }
+    let Builder { g, .. } = move b
+    g
+}
