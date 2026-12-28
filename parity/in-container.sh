@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# The work of parity/linux.sh, inside the container.
+set -euo pipefail
+T=target/arithmetic rc=0
+uname -sm
+blood check && blood lint && blood test geo
+rm -rf $T; mkdir -p $T
+g++ -O2 -std=c++17 -ffp-contract=off -DUSE_UNSTABLE_GEOS_CPP_API ../rattle-geo/parity/primitives.cpp -o $T/primitives -lgeos
+for mode in "" --dev; do
+	# shellcheck disable=SC2086
+	blood build smoke.main $mode -o "$T/ours$mode"
+	ORACLE=/bin/false PRIMITIVES=$T/primitives SUBJECT=$T/ours$mode python3 ../rattle-geo/parity/parity.py primitives 10000000 "$2" || rc=1
+	objdump -d "$T/ours$mode" > $T/asm
+	fused=$(grep -cE 'vfn?m(add|sub)' $T/asm || true) products=$(grep -cE '\bv?mul[sp]d' $T/asm || true)
+	echo "smoke $mode: $products products, $fused fused"
+	[ "$fused" = 0 ] && [ "$products" -gt 0 ] || rc=1
+done
+parity/run.sh 5000000 "$2" > target/run.log 2>&1 || rc=1
+tail -1 target/run.log
+parity/relate.sh "$1" "$2" || rc=1
+[ $rc = 0 ] && echo "linux: ok" || echo "linux: FAILED"
+exit $rc

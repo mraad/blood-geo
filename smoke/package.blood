@@ -7,5 +7,6 @@ Package {
         symbols: ["GEOS*"]
         common: Link { libs: ["geos_c"] }
         macos: Link { ld_flags: ["-L/opt/homebrew/lib"] }
+        linux: Link { ld_flags: ["-L/usr/local/lib"] }
     }
 }

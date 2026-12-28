@@ -9,10 +9,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH=$HOME/.local/blood:$PATH
-COUNT=${1:-200000} SEED=${2:-1} SHARDS=6 ZENC=../zenc-geo RATTLE=../rattle-geo T=target/relate G=$PWD/build/geos
+COUNT=${1:-200000} SEED=${2:-1} SHARDS=6 ZENC=../zenc-geo RATTLE=../rattle-geo T=target/relate
 CC=${CC:-/opt/homebrew/bin/gcc-16} CXX=${CXX:-/opt/homebrew/bin/g++-16}
 
-if [ ! -e "$G/.complete" ]; then
+# GEOS: where a GEOS 3.15.1 that g++ has built is installed.
+G=$PWD/build/geos
+if [ -z "${GEOS:-}" ] && [ ! -e "$G/.complete" ]; then
 	echo "building GEOS, about a minute"
 	mkdir -p "$G"
 	cmake -S $ZENC/data/suite/geos-355bdf141fbe22ba87d80c8324fc23213bfe7bcd -B "$G/build" -DCMAKE_BUILD_TYPE=Release \
@@ -21,14 +23,16 @@ if [ ! -e "$G/.complete" ]; then
 	cmake --build "$G/build" -j 10 --target install >> "$G/log" 2>&1
 	touch "$G/.complete"
 fi
+GEOS=${GEOS:-$G/install}
+[ "$("$GEOS/bin/geos-config" --version)" = 3.15.1 ]
 
 rm -rf $T; mkdir -p $T/cases
 blood build parity.main -o $T/ours
 # A copy, because the driver writes the mismatches next to itself.
 cp $RATTLE/parity/{oracle.c,floating.cpp,parity.py} $T/
-"$CC" -c -O2 -std=gnu11 -ffp-contract=off -I"$G/install/include" $T/oracle.c -o $T/oracle.o
-"$CXX" -O2 -std=c++17 -ffp-contract=off -DUSE_UNSTABLE_GEOS_CPP_API -I"$G/install/include" $T/floating.cpp $T/oracle.o \
-	-o $T/oracle -L"$G/install/lib" -lgeos_c -lgeos -lm -pthread -Wl,-rpath,"$G/install/lib"
+"$CC" -c -O2 -std=gnu11 -ffp-contract=off -I"$GEOS/include" $T/oracle.c -o $T/oracle.o
+"$CXX" -O2 -std=c++17 -ffp-contract=off -DUSE_UNSTABLE_GEOS_CPP_API -I"$GEOS/include" $T/floating.cpp $T/oracle.o \
+	-o $T/oracle -L"$GEOS/lib" -lgeos_c -lgeos -lm -pthread -Wl,-rpath,"$GEOS/lib"
 python3 -I $RATTLE/parity/xml2cases.py $ZENC/data/suite/geos-* $ZENC/data/suite/jts-* > $T/suite.txt
 cat $ZENC/tests/parity/cases/*.txt $T/suite.txt | awk -v n=$SHARDS -v t=$T '{ print > (t "/part" NR % n ".txt") }'
 
