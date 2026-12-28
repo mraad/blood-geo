@@ -1,0 +1,6 @@
+/// `examples`: how to use `geo`. `run.sh` compares the output with `expected.txt`.
+Package {
+    name: "examples"
+    entry: "examples.main"
+    deps: [Dep { name: "geo", caps: [] }]
+}

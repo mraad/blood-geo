@@ -1,0 +1,132 @@
+# Guide
+
+How to use `geo`, and how it works. All code here is also in [`examples/`](../examples), which `examples/run.sh` builds and checks.
+
+**Contents:** [Start](#start) · [Make a geometry](#make-a-geometry) · [Ask a question](#ask-a-question) · [Read the matrix](#read-the-matrix) · [Prepare](#prepare) · [Threads](#threads) · [Errors](#errors) · [How it works](#how-it-works) · [Limits](#limits)
+
+## Start
+
+You need Blood 0.0.25 with Clang 16 or later. The library and the examples don't need GEOS.
+
+```sh
+examples/run.sh
+```
+
+To use the library in a package of the same workspace, add it to `package.blood`:
+
+```blood
+deps: [Dep { name: "geo", caps: [] }]
+```
+
+`caps: []` means that the library can't read files, open a network connection or call C code.
+
+## Make a geometry
+
+From WKB, the binary format of databases and of GEOS:
+
+```blood
+let parcel = geo.Geom.from_wkb(bytes)?
+```
+
+Or from coordinates. In a polygon the shell comes first and then the holes, and the last vertex of a ring repeats the first:
+
+```blood
+let b = geo.Builder.new()
+b.begin(.Polygon)?
+b.ring()?
+for (x, y) in corners { b.vertex(x, y)? }
+b.end()?
+let parcel = geo.Builder.finish(move b)?
+```
+
+Collections nest: call `begin` for a member before the `end` of its container. Invalid geometries, such as a bow tie, are accepted.
+They get the same answers as from GEOS.
+
+## Ask a question
+
+| Call | True if |
+|---|---|
+| `a.intersects(b)` | they have a point in common |
+| `a.disjoint(b)` | they have none |
+| `a.contains(b)`, `b.within(a)` | no point of `b` is outside `a`, and their interiors meet |
+| `a.covers(b)`, `b.covered_by(a)` | no point of `b` is outside `a` |
+| `a.touches(b)` | they meet, but their interiors don't |
+| `a.crosses(b)` | their interiors meet in a part of lower dimension, for example a road through a parcel |
+| `a.overlaps(b)` | same dimension, they share a part, and each also has a part of its own |
+| `a.equals(b)` | they are the same set of points |
+
+`contains` and `covers` differ on the boundary: a park covers its fence, but doesn't contain it.
+
+## Read the matrix
+
+`a.relate(b)` gives the DE-9IM matrix as 9 symbols, row by row. The rows are the interior, boundary and exterior of `a`, and the columns those
+of `b`. Each symbol is the dimension of the common part: `0` for points, `1` for lines, `2` for areas, `F` for nothing.
+
+A road through a park gives `1F20F1102`: the interiors share a line (`1`), and the road also lies outside the park (the last row).
+
+`a.relates_as(b, "F***1****")` compares it with a pattern. `T` is any dimension, and `*` is anything. This pattern is "next to each
+other": the interiors don't meet, and the boundaries share a line.
+
+## Prepare
+
+For many questions about one geometry, prepare it. `prepare` takes the geometry, so pass a `clone()` if you still need it.
+
+```blood
+let zone = geo.Geom.prepare(move parcel)
+for p in points { if zone.contains(p)? { .. } }
+```
+
+A prepared geometry has the same functions and gives the same answers. [benchmarks.md](benchmarks.md) has the gain. It is large for geometries
+with many vertices, and small for simple ones.
+
+## Threads
+
+Geometries and prepared geometries never change, so tasks can share them. `std.tasks` divides the work:
+
+```blood
+let answers = std.tasks.par_map_dynamic(points, 256) { p => try zone.contains(p) }
+```
+
+Each answer is a `Result`. The order is that of the input. 256 is the number of items that a thread takes at once: use fewer for large
+geometries.
+
+## Errors
+
+| Error | Cause |
+|---|---|
+| `geo.Error` | The geometry can't be made: bytes are missing, a ring isn't closed, a count is wrong. The cases have comments in `geo/geom.blood` |
+| `RelateError.NonFinite` | The answer needs a point with a NaN or an infinity |
+| `RelateError.BadPattern` | The pattern doesn't have 9 symbols from `TF*012` |
+| `RelateError.EmptyMember` | A case where GEOS 3.15.1 crashes ([known.md](known.md)) |
+| `RelateError.Degenerate` | An edge without a direction, or a node without edges |
+
+## How it works
+
+The method is RelateNG by Martin Davis, as in JTS and GEOS. Each step can decide the answer, and then the rest is left out.
+
+1. **Envelopes.** Boxes that don't meet decide most predicates at once.
+2. **Dimensions.** A line can't contain a polygon.
+3. **Points and vertices.** Points, line ends and one vertex of each ring are located in the other geometry. A ray to the right counts
+   crossings. If the usual arithmetic can't tell the side of an edge, arithmetic with twice the digits does.
+4. **Edges.** Edges are grouped into chains that go in one direction, so the envelope of any part of a chain is that of its two ends. A tree over
+   the chains finds the pairs that can meet.
+5. **Nodes.** Where edges meet, they are sorted by angle, and the areas between them give the last cells of the matrix.
+
+There is no graph of the whole geometry, so invalid input is no problem.
+
+`Geom.prepare` keeps the work for one geometry: its chains and their tree, a table of its vertices, and its polygon edges sorted into
+slabs by height. A ray then looks only at the edges at its height.
+
+### Why the answers equal those of GEOS
+
+- The formulas and their order are those of GEOS, and Blood never fuses a multiplication with an addition.
+- Where GEOS sorts equal items, the result can depend on the sort. `geo/gnu_sort.blood` has the steps of the C++ library of gcc.
+- Wrong answers of GEOS are copied too ([known.md](known.md)).
+
+`parity/relate.sh` tests this. For each pair it compares 42 answers, plain and prepared, with GEOS.
+
+## Limits
+
+- 2D only. No Z, M, SRID or curves, and only little-endian WKB.
+- No intersection, union or buffer. `geo` answers questions, and makes no new geometry.
+- Blood is pre-alpha. This project works with version 0.0.25, and another version can break it.

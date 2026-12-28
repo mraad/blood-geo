@@ -1,0 +1,81 @@
+/// Four short examples: predicates, one prepared geometry with many points on threads, WKB, and errors.
+namespace examples
+
+/// The matrix of the park and another geometry, and some predicates that are true.
+priv fn show(name: str, park: geo.Geom, g: geo.Geom) needs { std.sys.Stdio } fails { geo.RelateError, std.sys.IoError } {
+    let line = "$name: "
+    line.push(park.relate(g)?)
+    if park.contains(g)? { line.push(" contains") }
+    if park.covers(g)? { line.push(" covers") }
+    if park.touches(g)? { line.push(" touches") }
+    if park.crosses(g)? { line.push(" crosses") }
+    if park.disjoint(g)? { line.push(" disjoint") }
+    line.push("\n")
+    std.sys.Stdio.write_out(line)?
+}
+
+priv fn predicates() needs { std.sys.Stdio } fails { geo.Error, geo.RelateError, std.sys.IoError } {
+    let park = park()?
+    show("tree", park, shape(.Point, [2.0, 3.0])?)?
+    // A hole isn't part of the polygon, so the duck in the lake is outside the park.
+    show("duck", park, shape(.Point, [5.0, 5.0])?)?
+    // The park covers the shore of its lake, but "contains" needs a common point of the two interiors.
+    show("shore", park, shape(.Line, [4.0, 4.5, 4.0, 5.5])?)?
+    show("path", park, shape(.Line, [-2.0, 2.0, 12.0, 2.0])?)?
+    let plot = shape(.Polygon, [10.0, 0.0, 14.0, 0.0, 14.0, 10.0, 10.0, 10.0, 10.0, 0.0])?
+    show("plot", park, plot)?
+    // The boundaries meet along a line, and the interiors don't meet.
+    if park.relates_as(plot, "F***1****")? { std.sys.Stdio.write_out("plot: next to the park\n")? }
+}
+
+/// A grid of 100 x 100 points against one prepared polygon. The threads share the polygon.
+priv fn many_points() needs { std.sys.Stdio, std.tasks.Tasks } fails { geo.Error, std.sys.IoError } {
+    let points: Vec<geo.Geom> = []
+    for i in 0..100u64 {
+        for j in 0..100u64 { points.push(shape(.Point, [i.to_f64() / 10.0 + 0.05, j.to_f64() / 10.0 + 0.05])?) }
+    }
+    let zone = geo.Geom.prepare(park()?)
+    let answers = std.tasks.par_map_dynamic(points, 256) { p => try zone.contains(p) }
+    let inside: u64 = 0
+    for a in answers { if a is .Ok(is_inside) && is_inside { inside += 1 } }
+    let n = points.len()
+    std.sys.Stdio.write_out("grid: $inside of $n points are in the park\n")?
+}
+
+/// Reads a geometry from WKB, the format of databases and of GEOS.
+priv fn wkb() needs { std.sys.Stdio } fails { geo.Error, geo.RelateError, std.sys.IoError } {
+    let b = std.bytes.Bytes.with_capacity(21)
+    b.push_byte(1)
+    b.push_u32_le(1)
+    b.push_u64_le(2.0f64.to_bits())
+    b.push_u64_le(3.0f64.to_bits())
+    let tree = geo.Geom.from_wkb(b.view_of())?
+    let is_inside = park()?.contains(tree)?
+    std.sys.Stdio.write_out("wkb: the tree is in the park: $is_inside\n")?
+    match try geo.Geom.from_wkb(b.view_of()[..20]) {
+        .Ok(_) => {}
+        .Err(e) => { std.sys.Stdio.write_out("wkb: 20 of 21 bytes: ${e}\n")? }
+    }
+}
+
+priv fn errors() needs { std.sys.Stdio } fails { geo.Error, std.sys.IoError } {
+    match try shape(.Polygon, [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0]) {
+        .Ok(_) => {}
+        .Err(e) => { std.sys.Stdio.write_out("open ring: ${e}\n")? }
+    }
+    let line = shape(.Line, [0.0, 0.0, std.f64.INFINITY, 0.0])?
+    match try park()?.relate(line) {
+        .Ok(_) => {}
+        .Err(e) => { std.sys.Stdio.write_out("infinite line: ${e}\n")? }
+    }
+}
+
+pub fn main() -> u8 fails { geo.Error, geo.RelateError, std.sys.IoError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        predicates()?
+        many_points()?
+        wkb()?
+        errors()?
+        0
+    }
+}

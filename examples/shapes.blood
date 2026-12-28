@@ -1,0 +1,27 @@
+/// How to make a geometry.
+namespace examples
+
+/// Adds one ring from a list of x, y, x, y. The last point of a ring must be the first one again.
+priv fn add_ring(mut b: geo.Builder, xy: [f64]) fails { geo.Error } {
+    b.ring()?
+    for i in 0..xy.len() / 2 { b.vertex(xy[2 * i], xy[2 * i + 1])? }
+}
+
+/// A point, a line or a polygon without holes.
+pub fn shape(kind: geo.Kind, xy: [f64]) -> geo.Geom fails { geo.Error } {
+    let b = geo.Builder.new()
+    b.begin(kind)?
+    add_ring(mut b, xy)?
+    b.end()?
+    geo.Builder.finish(move b)?
+}
+
+/// A square of 10 x 10 with a lake of 2 x 2 in the middle. The shell comes first, and then the holes.
+pub fn park() -> geo.Geom fails { geo.Error } {
+    let b = geo.Builder.new()
+    b.begin(.Polygon)?
+    add_ring(mut b, [0.0, 0.0, 10.0, 0.0, 10.0, 10.0, 0.0, 10.0, 0.0, 0.0])?
+    add_ring(mut b, [4.0, 4.0, 4.0, 6.0, 6.0, 6.0, 6.0, 4.0, 4.0, 4.0])?
+    b.end()?
+    geo.Builder.finish(move b)?
+}

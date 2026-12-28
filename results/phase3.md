@@ -17,4 +17,4 @@ about 2 minutes with a COUNT of 50000. The long run was `parity/relate.sh 500000
 - The only accepted difference is decision 1 in `docs/known.md`.
 
 **The processor was emulated.** The container ran on an Apple M4 Max through Rosetta. The code, compilers, C++ library and GEOS are those of x86-64
-Linux, but no Intel or AMD processor was used.
+Linux, but no Intel or AMD processor was used. Phase 5 repeated the tests on an Intel Xeon, with fewer pairs ([phase5.md](phase5.md)).

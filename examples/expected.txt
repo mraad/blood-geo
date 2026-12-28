@@ -1,0 +1,11 @@
+tree: 0F2FF1FF2 contains covers
+duck: FF2FF10F2 disjoint
+shore: FF2101FF2 covers touches
+path: 1F20F1102 crosses
+plot: FF2F11212 touches
+plot: next to the park
+grid: 9600 of 10000 points are in the park
+wkb: the tree is in the park: true
+wkb: 20 of 21 bytes: Error.BadLength
+open ring: Error.NotClosed
+infinite line: RelateError.NonFinite

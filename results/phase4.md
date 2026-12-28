@@ -42,7 +42,7 @@ Each question is asked plain and prepared. Mac, seed 31: the suites (4,719 pairs
 ## Not done
 
 - No reuse of memory between calls, as Zen C has. That is the likely cause of the gap for small polygons, but it was not measured.
-- No times on Linux. The Linux container runs on an emulated processor, so times there mean nothing.
+- No times on Linux. The Linux container runs on an emulated processor, so times there mean nothing. Phase 5 has times on two Linux machines ([benchmarks.md](../docs/benchmarks.md)).
 - The data are synthetic star polygons and lines.
 
 ## Times in ms

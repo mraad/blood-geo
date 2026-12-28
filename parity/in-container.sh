@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The work of parity/linux.sh, inside the container.
+# The work of parity/linux.sh, inside the container. It also works on a machine that has what docker/Dockerfile installs.
 set -euo pipefail
 T=target/arithmetic rc=0
 uname -sm
@@ -11,7 +11,7 @@ for mode in "" --dev; do
 	blood build smoke.main $mode -o "$T/ours$mode"
 	ORACLE=/bin/false PRIMITIVES=$T/primitives SUBJECT=$T/ours$mode python3 ../rattle-geo/parity/parity.py primitives 10000000 "$2" || rc=1
 	objdump -d "$T/ours$mode" > $T/asm
-	fused=$(grep -cE 'vfn?m(add|sub)' $T/asm || true) products=$(grep -cE '\bv?mul[sp]d' $T/asm || true)
+	fused=$(grep -cwE 'vfn?m(add|sub)[0-9a-z]*|fn?m(add|sub)|fml[as]' $T/asm || true) products=$(grep -cwE 'v?mul[sp]d|fmul' $T/asm || true)
 	echo "smoke $mode: $products products, $fused fused"
 	[ "$fused" = 0 ] && [ "$products" -gt 0 ] || rc=1
 done

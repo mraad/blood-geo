@@ -4,9 +4,9 @@
 zenc-geo, rattle-geo and hare-geo.
 
 > **This is an experiment.** It has the OGC predicates and the DE-9IM matrix, with the same answers as GEOS in all tests so far. In
-> its benchmark it takes 0.26 to 1.03 times the time of GEOS. It ran on one Mac, and there also on emulated x86-64 Linux. Results:
+> its benchmarks it takes 0.26 to 1.50 times the time of GEOS, and is faster in 169 of 178 rows. It ran on a Mac, an Intel Linux machine and an ARM Linux machine. Results:
 > [smoke test](results/smoke.md), [phase 1](results/phase1.md), [phase 2](results/phase2.md), [phase 3](results/phase3.md),
-> [phase 4](results/phase4.md).
+> [phase 4](results/phase4.md), [phase 5](results/phase5.md).
 
 ```blood
 let parcel = geo.Geom.from_wkb(parcel_bytes)?
@@ -23,15 +23,19 @@ let zone = geo.Geom.prepare(move parcel)
 let hits = std.tasks.par_map_dynamic(roads, 64) { road => try zone.intersects(road) }
 ```
 
+[docs/guide.md](docs/guide.md) shows how to use the library and how it works. [docs/benchmarks.md](docs/benchmarks.md) has all times, on three
+processors, with memory and program size. `docs/index.html` is an explainer for a browser.
+
 The predicates are `intersects`, `disjoint`, `equals`, `touches`, `crosses`, `within`, `contains`, `overlaps`, `covers` and `covered_by`.
 Where GEOS gives a wrong answer, `geo` gives the same one. Where GEOS throws or crashes, the call fails with `RelateError`.
 
 | Folder | Content |
 |---|---|
 | `geo/` | The library, in pure Blood: all 2D types with a WKB reader and the predicates (`Geom`), robust arithmetic, and a faster `Polygon` with one ring |
-| `parity/` | The comparisons with GEOS: `parity/run.sh` for WKB, in about 15 seconds, and `parity/relate.sh` for the predicates, in about a minute. `parity/linux.sh` runs both, and more, on x86-64 Linux with Docker |
+| `parity/` | The comparisons with GEOS: `parity/run.sh` for WKB, in about 15 seconds, and `parity/relate.sh` for the predicates, in about a minute. `parity/linux.sh` runs both, and more, on Linux with Docker (x86-64, or arm64 with `PLATFORM=linux/arm64`) |
+| `examples/` | A short example of each part of the library. `examples/run.sh` builds and checks them |
 | `smoke/` | The program of the smoke test. Of the Blood packages, only this one links GEOS |
-| `bench/`, `bench.sh` | Times of the predicates against Zen C, GEOS and Rust `geo`, in about 2 minutes. Also needs Zen C and Cargo |
+| `bench/`, `bench.sh` | Times of the predicates against Zen C, GEOS and Rust `geo`, in about 2 minutes. Also needs Zen C and Cargo. `bench/linux.sh` does the same on Linux, without Rust |
 | `smoke.sh` | All checks, in about 75 seconds. `TIMES=0 ./smoke.sh` leaves out the timing |
 
 You need Blood 0.0.25 in `~/.local/blood`, GEOS 3.15.1, and `zenc-geo` (with its data and `bench-zenc`) and `rattle-geo` next to this folder.
