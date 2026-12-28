@@ -8,4 +8,4 @@
 - [x] Phase 4: prepared geometries, vectors, threads, and tables against GEOS, Rust `geo` and Zen C (`results/phase4.md`)
 - [x] Phase 5: docs, examples, explainer page (`results/phase5.md`)
 - [x] Phase 6: less work per call, a join and `contains_point` (`results/phase6.md`)
-- [ ] Publish `docs/index.html` as a private Artifact (needs `/add-dir` for this folder)
+- [x] `docs/index.html` as a private Artifact: https://claude.ai/artifact/7co4k6iGbKkXq95zqMmhhA
