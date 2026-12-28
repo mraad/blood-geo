@@ -1,13 +1,18 @@
 # blood-geo
 
-2D geometry in [Blood](https://github.com/anomalyco/blood), with [GEOS](https://libgeos.org) 3.15.1 as the judge. It follows
-zenc-geo, rattle-geo and hare-geo.
+2D geometry in [Blood](https://github.com/anomalyco/blood), a new programming language: do two shapes touch, cross or contain each other?
+[GEOS](https://libgeos.org) 3.15.1 is the judge: `blood-geo` gives the same answers, and its library doesn't call GEOS.
 
-> **This is an experiment.** It has the OGC predicates and the DE-9IM matrix, with the same answers as GEOS in all tests so far. In
-> its benchmarks the median time is 0.29 to 0.35 of that of GEOS, and it is faster in 233 of 238 rows. It ran on a Mac, an Intel and an ARM Linux machine, and Windows. Results:
-> [smoke test](results/smoke.md), [phase 1](results/phase1.md), [phase 2](results/phase2.md), [phase 3](results/phase3.md),
-> [phase 4](results/phase4.md), [phase 5](results/phase5.md),
-> [phase 6](results/phase6.md).
+<p align="center"><a href="https://claude.ai/artifact/7co4k6iGbKkXq95zqMmhhA"><img src="docs/images/explainer.png" width="720" alt="The explainer page: a park with a lake, a duck on the lake, and the matrix that says the duck is not in the park"></a></p>
+
+**[Open the interactive explainer](https://claude.ai/artifact/7co4k6iGbKkXq95zqMmhhA)**: choose a shape and see how it relates to the park, move a ray through a
+polygon, and compare the times on four processors. The same page is in this repository as [`docs/index.html`](docs/index.html).
+
+> **This is an experiment.** Don't use it in a product. Blood is pre-alpha, and the library works with version 0.0.25.
+
+**Contents:** [What it does](#what-it-does) · [Results](#results) · [Start](#start) · [Project layout](#project-layout) · [Run the comparisons](#run-the-comparisons) · [Limits](#limits) · [Documentation](#documentation) · [License](#license)
+
+## What it does
 
 ```blood
 let parcel = geo.Geom.from_wkb(parcel_bytes)?
@@ -17,33 +22,99 @@ let matrix = road.relate(parcel)?                 // "101FF0212"
 let is_match = road.relates_as(parcel, "T*T***T**")?
 ```
 
-For many questions about one geometry, prepare it. The answers are the same. It never changes, so threads can share it:
+| To do this | Use |
+|---|---|
+| Ask one question about two shapes | `intersects`, `disjoint`, `equals`, `touches`, `crosses`, `within`, `contains`, `overlaps`, `covers`, `covered_by` |
+| Get the full DE-9IM matrix, or compare it with a pattern | `relate`, `relates_as` |
+| Ask many questions about one shape, also from many threads | `geo.Geom.prepare` |
+| Find the points in a shape, without a geometry for each point | `contains_point(x, y)` on a prepared shape |
+| Find the pairs of two lists that fit a question | `geo.join` |
 
-```blood
-let zone = geo.Geom.prepare(move parcel)
-let hits = std.tasks.par_map_dynamic(roads, 64) { road => try zone.intersects(road) }
+It reads all 2D types from WKB, also empty and invalid ones. Where GEOS gives a wrong answer, `geo` gives the same one. Where GEOS throws or crashes, the call
+fails with `RelateError`.
+
+## Results
+
+<p align="center"><img src="docs/images/speed.png" width="720" alt="Dot chart of the time of Blood divided by the time of GEOS for 13 workloads and 4 sizes on an Apple M4 Max. All dots are at or left of the line of GEOS"></p>
+
+| | Apple M4 Max | Intel Xeon E5-1620 v3, Linux | NVIDIA GB10, Linux | Intel Xeon W-2133, Windows |
+|---|---:|---:|---:|---:|
+| Faster than GEOS | 60 of 60 rows | 56 of 58 | 58 of 60 | 59 of 60 |
+| Time compared with GEOS, median | 0.29× | 0.35× | 0.34× | 0.33× |
+| Random pairs compared with GEOS | 310,000 | 155,000 | 310,000 | 123,000, through the answers of the Mac |
+| Unexplained differences | 0 | 0 | 0 | 0 |
+
+Time for one pair of shapes with 100 vertices on the M4 Max, one thread, in µs:
+
+| | Blood | Zen C | GEOS | Rust `geo` |
+|---|---:|---:|---:|---:|
+| Do two polygons intersect? | 0.65 | 1.05 | 2.85 | 10.80 |
+| The matrix of two polygons | 2.67 | 3.41 | 9.58 | 37.41 |
+| Does a line cross a polygon? | 1.62 | 2.31 | 7.26 | 31.44 |
+| Is a point in a polygon? | 0.071 | 0.134 | 0.342 | 0.075 |
+
+- `geo.join` finds the zone of 20,000 points among 2,500 zones in 4.7 ms. A test of every pair takes 354 ms.
+- Blood isn't always the fastest: Zen C wins about a third of the rows, most of them with 10 vertices. Zen C doesn't have the latest improvements of this library.
+- Blood uses the most memory, 1.1 to 2.7 times that of Zen C and GEOS.
+- "Explained" differences are pairs where GEOS crashes. [docs/known.md](docs/known.md) lists them.
+
+[docs/benchmarks.md](docs/benchmarks.md) has the method, all times and the limits of these numbers.
+
+## Start
+
+You need Blood 0.0.25 in `~/.local/blood` and Clang 16 or later. The library and the examples don't need GEOS.
+
+```sh
+git clone https://github.com/mraad/blood-geo.git
+cd blood-geo
+examples/run.sh                 # builds the examples and checks their output
+~/.local/blood/blood test geo   # the unit tests
 ```
 
-[docs/guide.md](docs/guide.md) shows how to use the library and how it works. [docs/benchmarks.md](docs/benchmarks.md) has all times, on three
-processors, with memory and program size. `docs/index.html` is an explainer for a browser.
+[docs/guide.md](docs/guide.md) shows how to use the library in your own package.
 
-`geo.join` finds the pairs of two lists that fit a question, without a test of every pair, and `zone.contains_point(x, y)` needs no geometry for the point.
-
-The predicates are `intersects`, `disjoint`, `equals`, `touches`, `crosses`, `within`, `contains`, `overlaps`, `covers` and `covered_by`.
-Where GEOS gives a wrong answer, `geo` gives the same one. Where GEOS throws or crashes, the call fails with `RelateError`.
+## Project layout
 
 | Folder | Content |
 |---|---|
-| `geo/` | The library, in pure Blood: all 2D types with a WKB reader and the predicates (`Geom`), robust arithmetic, and a faster `Polygon` with one ring |
-| `parity/` | The comparisons with GEOS: `parity/run.sh` for WKB, in about 15 seconds, and `parity/relate.sh` for the predicates, in about a minute. `parity/linux.sh` runs both, and more, on Linux with Docker (x86-64, or arm64 with `PLATFORM=linux/arm64`) |
-| `examples/` | A short example of each part of the library. `examples/run.sh` builds and checks them |
-| `smoke/` | The program of the smoke test. Of the Blood packages, only this one links GEOS |
-| `bench/`, `bench.sh` | Times of the predicates against Zen C, GEOS and Rust `geo`, in about 2 minutes. Also needs Zen C and Cargo. `bench/linux.sh` and `bench/windows.ps1` do the same on Linux and Windows, without Rust |
-| `smoke.sh` | All checks, in about 75 seconds. `TIMES=0 ./smoke.sh` leaves out the timing |
+| `geo/` | The library, in pure Blood: no host access and no C code |
+| `examples/` | A short example of each part of the library |
+| `parity/` | The comparisons with GEOS |
+| `bench/`, `bench.sh` | Times against Zen C, GEOS and Rust `geo`, on macOS, Linux and Windows |
+| `smoke/`, `smoke.sh` | The first feasibility test. Of the Blood packages, only this one links GEOS |
+| `docs/`, `results/` | The documents, and the report and times of each phase |
 
-You need Blood 0.0.25 in `~/.local/blood`, GEOS 3.15.1, and `zenc-geo` (with its data and `bench-zenc`) and `rattle-geo` next to this folder.
-[docs/known.md](docs/known.md) has the decisions about GEOS's own faults, and [docs/blood-notes.md](docs/blood-notes.md) has what we learned about the language.
+## Run the comparisons
 
-`parity/relate.sh` also needs g++ 16 and CMake, and builds its own GEOS once, in about a minute.
+They need GEOS 3.15.1, and [zenc-geo](https://github.com/mraad/zenc-geo) (with the data that its scripts make) and
+[rattle-geo](https://github.com/mraad/rattle-geo) next to this folder.
 
-MIT license. `geo/robust.blood` and the predicates follow JTS, under [LICENSE-JTS.txt](LICENSE-JTS.txt).
+| Command | What it does | Time |
+|---|---|---|
+| `parity/run.sh` | Reads damaged and correct WKB | 15 seconds |
+| `parity/relate.sh` | Compares the predicates with GEOS. Also needs g++ 16 and CMake, and builds its own GEOS once | 1 minute |
+| `parity/linux.sh` | Both, and more, on Linux with Docker (x86-64, or arm64 with `PLATFORM=linux/arm64`) | 2 to 4 minutes |
+| `TIMES=0 ./smoke.sh` | The arithmetic, bit by bit | 1 minute |
+| `./bench.sh 2 3` | The times on a Mac. Also needs Zen C and Cargo | 4 minutes |
+
+`bench/linux.sh` and `bench/windows.ps1` measure the times on Linux and Windows, without Rust.
+
+## Limits
+
+- 2D only, and questions only: it doesn't make an intersection or a buffer.
+- The test shapes are synthetic, or come from the test files of GEOS and JTS. Real map data isn't measured.
+- On Windows, the GEOS and JTS test files weren't run.
+
+## Documentation
+
+- [Guide](docs/guide.md): how to use the library, and how it works
+- [Benchmarks](docs/benchmarks.md): all times on four processors
+- [Known GEOS cases](docs/known.md): what the comparison does where GEOS is wrong or crashes
+- [Notes about Blood](docs/blood-notes.md): what we learned about the language
+- Reports: [smoke test](results/smoke.md), phases [1](results/phase1.md), [2](results/phase2.md), [3](results/phase3.md), [4](results/phase4.md), [5](results/phase5.md) and [6](results/phase6.md)
+
+Related projects: [zenc-geo](https://github.com/mraad/zenc-geo), [rattle-geo](https://github.com/mraad/rattle-geo) and [hare-geo](https://github.com/mraad/hare-geo).
+
+## License
+
+[MIT](LICENSE). `geo/robust.blood` and the predicates follow JTS, under [LICENSE-JTS.txt](LICENSE-JTS.txt).

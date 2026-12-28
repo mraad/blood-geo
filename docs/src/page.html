@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blood Geo explained</title>
+<meta name="claude:search" content="An explainer about Blood Geo, a 2D geometry library in the Blood language. It shows how shapes relate, with a park, a lake and the DE-9IM matrix, how the library finds the answer, and how it is tested against GEOS. It has performance charts and tables for three processors, against GEOS, Zen C and Rust geo.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#14100f);--ink:light-dark(#1d1416,#f2eceb);--dim:light-dark(#665a5c,#b3a6a5);--line:light-dark(#e4dcdc,#3a302f);--field:light-dark(#7d0a1e,#4d0713);--soft:light-dark(#f8f1f1,#1f1817);
+--accent:light-dark(#c8102e,#e8485c);--park:light-dark(#7fb069,#4f7f3e);--lake:light-dark(#8cc4e8,#3b7ba6);--s1:light-dark(#f2a3ad,#7a2430);--s2:light-dark(#e0596b,#b03548);--s3:light-dark(#b3152f,#ee7482);--s4:light-dark(#5e0715,#ffd0d5);--c2:light-dark(#257de0,#338ced)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,60px);padding-inline:max(5vw,16px)}.in{max-width:1180px;margin:auto}
+.field{background:var(--field);color:#fff}.soft{background:var(--soft)}
+h1{font-size:clamp(32px,5vw,52px);line-height:1.05;font-weight:800;margin:0 0 14px;max-width:18ch}h2{font-size:clamp(24px,3vw,34px);line-height:1.12;font-weight:800;margin:0 0 12px;max-width:26ch}h3{font-size:18px;margin:0 0 4px}
+p{max-width:66ch;margin:0 0 14px}.dim{color:var(--dim)}small,.small{font-size:14px}
+a{color:inherit;text-underline-offset:3px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:clamp(20px,4vw,52px);align-items:center}
+nav{position:sticky;top:0;z-index:3;background:var(--bg);border-bottom:1px solid var(--line);display:flex;gap:6px;overflow-x:auto;padding:0 max(5vw,16px)}nav a{flex:none;padding:12px 10px;text-decoration:none;font-weight:600;font-size:15px}
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+button,select{font:600 16px Archivo,system-ui,sans-serif;min-height:44px;padding:8px 14px;border-radius:6px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer}select{background:var(--bg);color:var(--ink)}
+button[aria-pressed=true]{background:#fff;color:#7d0a1e}.light button[aria-pressed=true]{background:#c8102e;border-color:#c8102e;color:#fff}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--c2);outline-offset:2px}
+.map{width:100%;display:block;border-radius:8px;background:#f3ead9}
+.mx{border-collapse:collapse;font-size:15px;width:100%;max-width:470px}.mx td{border:1px solid #ffffff59;text-align:center;font:600 26px JetBrains Mono,monospace;height:56px}.mx th{font-weight:400;padding:5px 8px;text-align:left}.mx td.on{background:#fff;color:#7d0a1e}
+.say{font-size:19px;font-weight:600;min-height:3.1em;margin:14px 0 6px}
+code,pre{font-family:JetBrains Mono,ui-monospace,monospace;font-size:14px}code{overflow-wrap:anywhere}
+pre{margin:0 0 8px;padding:14px 16px;background:var(--soft);border-radius:6px;overflow-x:auto;line-height:1.5}.soft pre{background:var(--bg)}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:14px}.steps li{padding-left:16px;position:relative}.steps li::before{content:"";position:absolute;left:0;top:9px;width:8px;height:8px;background:var(--accent);border-radius:50%}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:22px;margin:22px 0 0}.figs b{display:block;font-size:clamp(30px,4vw,44px);line-height:1.05;font-weight:800}
+.scroll{overflow-x:auto}table.d{border-collapse:collapse;width:100%;font-size:15px}.d th,.d td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.d th:first-child,.d td:first-child{text-align:left}.d thead th{font-weight:600;color:var(--dim)}.d.t td{text-align:left;white-space:normal;vertical-align:top}.d.t th{text-align:left}
+.chart{position:relative}.chart svg{display:block;width:100%}.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;margin:0 0 6px}.key i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:14px;line-height:1.4;padding:8px 10px;border-radius:6px;max-width:250px;visibility:hidden;z-index:2}
+summary{cursor:pointer;font-weight:600;min-height:44px;padding-block:10px}
+input[type=range]{width:100%;height:44px;accent-color:var(--accent)}
+.bars{display:grid;gap:18px}.bar{display:grid;grid-template-columns:minmax(0,1fr) 62px;gap:3px 10px;align-items:center;font-size:14px}.bar i{display:block;height:14px;border-radius:0 4px 4px 0}
+@media(max-width:600px){.d{font-size:13px}.d th,.d td{padding:7px 7px}}
+</style></head><body>
+<header class="band field"><div class="in two">
+<div><h1>Is the duck in the park?</h1>
+<p>Blood Geo answers questions about shapes. Do two shapes touch? Is one shape in the other? The library is written in Blood, a new programming language. It gives the same answers as GEOS, the standard C++ library.</p>
+<div class="pick" id="pick" role="group" aria-label="Select a shape"></div>
+<table class="mx" aria-label="Matrix of the park and the shape"><tbody id="mx"></tbody></table>
+<p class="say" id="say" aria-live="polite"></p><p class="small" id="call" style="opacity:.85"></p></div>
+<svg class="map" viewBox="-3 -1.4 18 13" role="img" aria-label="A square park with a square lake in the middle"><g id="map"></g></svg>
+</div></header>
+<nav aria-label="Sections"><a href="#matrix">Matrix</a><a href="#method">Method</a><a href="#same">Same answers</a><a href="#speed">Performance</a><a href="#use">Use</a><a href="#limits">Limits</a></nav>
+
+<section class="band" id="matrix"><div class="in two"><div><h2>The matrix has nine cells</h2>
+<p>Each shape has three parts: the interior, the boundary and the exterior. The matrix compares each part of the park with each part of the other shape.</p>
+<p>Each cell gives the dimension of the common part. The name of this matrix is DE-9IM. All the questions come from it.</p>
+<p>The lake is a hole. A hole is not a part of the park. Thus the duck is in the exterior.</p></div>
+<table class="d t"><thead><tr><th>Symbol</th><th>The common part is</th></tr></thead><tbody><tr><td><code>F</code></td><td>nothing</td></tr><tr><td><code>0</code></td><td>one or more points</td></tr><tr><td><code>1</code></td><td>a line</td></tr><tr><td><code>2</code></td><td>an area</td></tr></tbody></table></div></section>
+
+<section class="band soft" id="method"><div class="in"><h2>The library does the least work first</h2><div class="two" style="align-items:start"><ol class="steps">
+<li><h3>Compare the boxes</h3>Each shape has a box around it. If the boxes are apart, the shapes are apart.</li>
+<li><h3>Compare the dimensions</h3>A line cannot contain an area.</li>
+<li><h3>Find where the points are</h3>The library draws a ray from the point to the right. An odd number of crossings puts the point in the shape.</li>
+<li><h3>Find where the edges meet</h3>A tree of boxes finds the edges that are near. The library does not compare the other edges.</li>
+<li><h3>Look around each contact</h3>The library sorts the edges by angle. The areas between the edges fill the last cells.</li></ol>
+<div><svg id="ray" class="map" viewBox="0 0 400 300" role="img" aria-label="A polygon, a ray, and the edges near the height of the ray" style="background:var(--bg)"></svg>
+<label for="h">Move the ray up or down</label><input id="h" type="range" min="0" max="100" value="38">
+<p id="rayt" style="font-weight:600;margin:0" aria-live="polite"></p>
+<p class="small dim">If you ask many questions about one shape, prepare the shape. The library then sorts its edges by height. A ray examines only the edges at its height. This picture is an illustration with 48 edges.</p></div></div></div></section>
+
+<section class="band" id="same"><div class="in"><h2>GEOS is the judge, and there are 0 differences</h2>
+<p>A test asks 42 questions about each pair of shapes. It asks each question two times: with a plain shape and with a prepared shape. Then it compares the answers with GEOS 3.15.1. The last test runs used the current version of the library on four systems.</p>
+<div class="scroll"><table class="d"><thead><tr><th>System</th><th>Random pairs</th><th>Pairs from GEOS and JTS tests</th><th>Differences</th></tr></thead><tbody>
+<tr><td>Apple M4 Max, macOS</td><td>310,000</td><td>4,719</td><td>0</td></tr><tr><td>Intel Xeon E5-1620 v3, Linux</td><td>155,000</td><td>4,719</td><td>0</td></tr><tr><td>NVIDIA GB10 (ARM), Linux</td><td>310,000</td><td>4,719</td><td>0</td></tr><tr><td>Intel Xeon W-2133, Windows</td><td>123,000</td><td>–</td><td>0</td></tr></tbody></table></div>
+<p class="small dim" style="margin-top:12px">Some random pairs contain values that are not finite. GEOS stops with a crash for a few pairs with an empty line. There, Blood Geo gives an error, and the test does not count a difference. GEOS also has some known wrong answers. Blood Geo copies them.</p>
+<p>On Windows, the answers are compared with the answers of the Mac, which agree with GEOS.</p><p>The basic arithmetic has a second test. On the Mac and on Linux it compares 10,000,000 cases bit by bit, and finds 0 differences.</p></div></section>
+
+<section class="band soft light" id="speed"><div class="in"><h2 id="find"></h2>
+<p>The chart shows the time of Blood divided by the time of a different program. A point to the left of the line shows that Blood is faster.</p>
+<div class="pick" id="cpu" role="group" aria-label="Processor"></div>
+<div class="pick"><label for="vs" style="align-self:center">Compare with</label><select id="vs"></select></div>
+<div class="key" id="key"></div><div class="chart" id="chart"><svg id="dots" role="img" aria-label="Time ratio for 13 workloads and 4 sizes"></svg><div class="tip" id="tip"></div></div>
+<p class="small dim" id="note"></p>
+<div class="figs" id="figs"></div>
+<h3 style="margin-top:34px">More threads decrease the time</h3><p class="small dim">Time for 100,000 pairs of polygons with 100 vertices, <code>intersects</code>, in ms.</p><div class="bars" id="thr" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:28px 40px"></div>
+<details><summary>Show all times in ms</summary><div class="scroll"><table class="d" id="all"></table></div></details>
+<details><summary>Show memory, program size and build time</summary><div class="scroll"><table class="d"><thead><tr><th>Peak memory of the benchmark</th><th>Blood</th><th>Zen C</th><th>GEOS</th><th>Rust geo</th></tr></thead><tbody><tr><td>M4 Max, 100 vertices</td><td>48 MiB</td><td>26 MiB</td><td>26 MiB</td><td>29 MiB</td></tr><tr><td>M4 Max, 10,000 vertices</td><td>128 MiB</td><td>47 MiB</td><td>64 MiB</td><td>32 MiB</td></tr><tr><td>GB10, 100 vertices</td><td>41 MiB</td><td>29 MiB</td><td>26 MiB</td><td>–</td></tr><tr><td>GB10, 10,000 vertices</td><td>93 MiB</td><td>56 MiB</td><td>71 MiB</td><td>–</td></tr></tbody></table></div>
+<p class="small">Blood Geo uses the most memory. It makes new lists for each call and does not use them again. On the M4 Max, the benchmark program has a size of 0.6 MB, and a release build takes 0.9 s.</p></details>
+<details><summary>How we measured</summary><p>The programs take turns on the same data. Each program does 2 passes to warm up. Then there are 2 rounds of 3 passes. The time is the smallest one. The shapes are synthetic: polygons with the form of a star, and lines. Each time includes all pairs of a workload. “Prepared” includes the time to prepare. All programs gave the same checksums. Other programs were open on the Mac. The Linux and Windows computers had almost no other work. There, each program stayed on one processor core, but not in the test of threads. The NVIDIA GB10 has fast cores and slow cores. With many threads, the way to divide the work has a large effect there.</p></details></div></section>
+
+<section class="band" id="use"><div class="in two" style="align-items:start"><div><h2>Ask a question in three lines</h2>
+<p>Read the shapes from WKB, the binary format of databases. Then call a function.</p><pre id="c1">let parcel = geo.Geom.from_wkb(parcel_bytes)?
+let road = geo.Geom.from_wkb(road_bytes)?
+if road.crosses(parcel)? { .. }</pre><button class="copy" data-for="c1">Copy</button>
+<p style="margin-top:18px">Prepare a shape for many questions. Threads can share it.</p><pre id="c2">let zone = geo.Geom.prepare(move parcel)
+let hits = std.tasks.par_map_dynamic(roads, 64) { road =>
+    try zone.intersects(road)
+}</pre><button class="copy" data-for="c2">Copy</button>
+<p style="margin-top:18px">Use a join to find the pairs in two lists. The join does not examine pairs that are far apart. In one test it was @@JOINX@@ times as fast as a test of each pair on the Apple M4 Max.</p><pre id="c3">let pairs = geo.join(plots, trees) { i, j =>
+    plots[i].contains(trees[j])?
+}?</pre><button class="copy" data-for="c3">Copy</button></div>
+<table class="d t"><thead><tr><th>Function</th><th>True if</th></tr></thead><tbody id="fn"></tbody></table></div></section>
+
+<section class="band field" id="limits"><div class="in two" style="align-items:start"><div><h2>This is an experiment</h2><p>Do not use it in a product. Blood is very new, and a new version of Blood can break the library. The library works with Blood 0.0.25.</p></div>
+<ul style="margin:0;padding-left:20px"><li>The library works in 2D only.</li><li>It answers questions. It does not make an intersection or a buffer.</li><li>A prepared call with a very small shape can be slower than in GEOS.</li><li>The tests use synthetic shapes and the test files of GEOS and JTS.</li><li>The method comes from JTS and GEOS. The name of the method is RelateNG.</li></ul></div></section>
+<script>{
+const D=/*DATA*/null;
+const $=i=>document.getElementById(i),NS=s=>s;
+// Output of examples/main.blood
+const S=[['Tree','0F2FF1FF2','The tree is in the park.','intersects, contains, covers','<circle cx="2" cy="7" r=".62" fill="#2f6b2a"/><circle cx="1.8" cy="6.8" r=".25" fill="#5c9a4c"/>'],
+['Duck','FF2FF10F2','No. The duck is on the lake, and the lake is a hole.','disjoint','<path d="M4.55 5.05q.5.5 1 0q.02-.32-.25-.3l-.22.02q.1-.42-.2-.42t-.22.3l-.3.05z" fill="#f5b800" stroke="#5a3a00" stroke-width=".05"/>'],
+['Shore','FF2101FF2','The shore line is on the edge of the lake. The park covers it, but does not contain it.','intersects, covers, touches','<path d="M4 5.5V4.5" stroke="#c8102e" stroke-width=".28" stroke-linecap="round"/>'],
+['Path','1F20F1102','The path goes through the park and out on the two sides.','intersects, crosses','<path d="M-2 8H12" stroke="#c8102e" stroke-width=".26" stroke-linecap="round"/>'],
+['Plot','FF2F11212','The plot is next to the park. The two shapes have one side in common.','intersects, touches','<path d="M10 0h4v10h-4z" fill="#e2a45c" stroke="#7a4a12" stroke-width=".1"/>']];
+const P=['interior','boundary','exterior'];
+$('pick').innerHTML=S.map((s,i)=>`<button data-i="${i}">${s[0]}</button>`).join('');
+const show=i=>{const s=S[i];[...$('pick').children].forEach((b,k)=>b.setAttribute('aria-pressed',k==i));
+$('map').innerHTML='<path d="M0 0h10v10H0z" fill="#8fbf74"/><path d="M0 0h10v10H0z" fill="none" stroke="#3d6b2c" stroke-width=".1"/><path d="M.6 9.4c2-1 4 .4 9-.6M7 1c1 1 2 .6 2.6 2" stroke="#7aab60" stroke-width=".35" fill="none"/><path d="M4 4h2v2H4z" fill="#79b9e3" stroke="#2f6f9c" stroke-width=".08"/><path d="M4.3 5.7h.6M5.2 4.4h.5" stroke="#d5ecfa" stroke-width=".07"/><text x=".4" y="1" font-size=".72" fill="#23451a">Park</text><text x="6.15" y="5.9" font-size=".6" fill="#23451a">Lake</text>'+s[4];
+$('mx').innerHTML=`<tr><th>Park ↓ &nbsp; ${s[0]} →</th>${P.map(p=>`<th>${p}</th>`).join('')}</tr>`+P.map((p,r)=>`<tr><th>${p}</th>${[0,1,2].map(c=>{const v=s[1][3*r+c];return `<td class="${v=='F'?'':'on'}">${v}</td>`}).join('')}</tr>`).join('');
+$('say').textContent=s[2];$('call').textContent=`park.relate(${s[0].toLowerCase()}) gives ${s[1]}. True: ${s[3]}.`};
+$('pick').onclick=e=>{const b=e.target.closest('button');if(b)show(+b.dataset.i)};show(1);
+// Ray and slabs
+const N=48,pts=[...Array(N)].map((_,i)=>{const a=2*Math.PI*i/N,r=[118,78,104,66][i%4]+14*Math.sin(3*a);return[190+r*1.25*Math.cos(a),150+r*Math.sin(a)]}),ys=pts.map(p=>p[1]),y0=Math.min(...ys),y1=Math.max(...ys),SL=16,slab=y=>Math.min(SL-1,Math.floor((y-y0)/(y1-y0)*SL)),q=()=>[176,y0+1+(y1-y0-2)*$('h').value/100];
+const ray=()=>{const[x,y]=q(),k=slab(y);let near=0,cr=0,out='';pts.forEach((a,i)=>{const b=pts[(i+1)%N],on=slab(Math.min(a[1],b[1]))<=k&&slab(Math.max(a[1],b[1]))>=k;near+=on;if((a[1]>y)!=(b[1]>y)){const X=a[0]+(y-a[1])*(b[0]-a[0])/(b[1]-a[1]);if(X>x){cr++;out+=`<circle cx="${X}" cy="${y}" r="5" fill="var(--c2)" stroke="var(--bg)" stroke-width="2"/>`}}
+out=`<path d="M${a}L${b}" stroke="${on?'var(--accent)':'var(--line)'}" stroke-width="${on?3.5:2}" stroke-linecap="round"/>`+out});
+const h=(y1-y0)/SL;$('ray').innerHTML=`<path d="M${pts.join('L')}Z" fill="var(--soft)"/><rect x="0" y="${y0+k*h}" width="400" height="${h}" fill="var(--c2)" opacity=".13"/>${out}<path d="M${x} ${y}H396" stroke="var(--c2)" stroke-width="2"/><circle cx="${x}" cy="${y}" r="6" fill="var(--ink)" stroke="var(--bg)" stroke-width="2"/>`;
+$('rayt').textContent=`The ray examines ${near} of ${N} edges. It crosses ${cr}. The point is ${cr%2?'in':'not in'} the shape.`};$('h').oninput=ray;ray();
+// Performance
+const M=Object.keys(D),V=[10,100,1000,10000],C=['--s1','--s2','--s3','--s4'],NAME={geos:'GEOS',zenc:'Zen C',geo:'Rust geo'},fmt=v=>v>=100?v.toFixed(0):v>=10?v.toFixed(1):v>=1?v.toFixed(2):v.toFixed(3);
+let cpu=M[0],vs='geos';const W=[...new Set(D[cpu].filter(r=>!r[1].startsWith('threads')).map(r=>r[1]+', '+r[2]))];
+const row=(m,v,w)=>D[m].find(r=>r[0]==v&&r[1]+', '+r[2]==w)[3];
+const nG=M.reduce((s,m)=>s+D[m].filter(r=>r[3].blood<r[3].geos).length,0),nA=M.reduce((s,m)=>s+D[m].length,0);
+$('find').textContent=`Blood Geo is faster than GEOS in ${nG} of ${nA} measurements`;
+$('cpu').innerHTML=M.map(m=>`<button data-m="${m}">${m}</button>`).join('');
+$('key').innerHTML=V.map((v,i)=>`<span><i style="background:var(${C[i]})"></i>${v.toLocaleString('en-US')} vertices</span>`).join('');
+const draw=()=>{const w=$('chart').clientWidth,nar=w<620,L=nar?10:250,R=22,rh=nar?54:38,top=26,H=top+W.length*rh+30,mx=vs=='geos'?1.75:vs=='zenc'?2.25:0,log=vs=='geo',lo=Math.log10(.001),hi=Math.log10(10),x=r=>L+(w-L-R)*(log?(Math.log10(r)-lo)/(hi-lo):r/mx);
+const tk=log?[.001,.01,.1,1,10]:vs=='geos'?[0,.5,1,1.5]:[0,.5,1,1.5,2];let s=tk.map(t=>`<path d="M${x(t)} ${top}V${H-26}" stroke="var(--line)"/><text x="${x(t)}" y="${H-8}" text-anchor="${t==tk[0]?'start':'middle'}" font-size="13" fill="var(--dim)">${t}×</text>`).join('')+`<path d="M${x(1)} ${top-4}V${H-26}" stroke="var(--dim)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${x(1)}" y="14" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">${NAME[vs]} = 1×</text>`;
+W.forEach((k,i)=>{const y=top+i*rh+(nar?36:rh/2);s+=`<text x="${nar?10:0}" y="${nar?y-15:y+5}" font-size="14" fill="var(--ink)">${k}</text>`+V.map((v,j)=>{const t=row(cpu,v,k),r=t.blood/t[vs],cy=y+(j-1.5)*5;return `<g data-t="${k}|${v}|${t.blood}|${t[vs]}|${r}"><circle cx="${x(r)}" cy="${cy}" r="9" fill="transparent"/><circle cx="${x(r)}" cy="${cy}" r="5" fill="var(${C[j]})" stroke="var(--soft)" stroke-width="1.5"/></g>`}).join('')});
+$('dots').setAttribute('viewBox',`0 0 ${w} ${H}`);$('dots').setAttribute('height',H);$('dots').innerHTML=s};
+const perf=()=>{const has=D[cpu][0][3].geo!=null;if(!has&&vs=='geo')vs='geos';$('vs').innerHTML=['geos','zenc',...(has?['geo']:[])].map(k=>`<option value="${k}"${k==vs?' selected':''}>${NAME[k]}</option>`).join('');
+[...$('cpu').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.m==cpu));draw();
+const rs=D[cpu].map(r=>r[3].blood/r[3][vs]).sort((a,b)=>a-b),n=rs.length;
+$('note').textContent=vs=='geo'?'The scale is logarithmic. Rust geo is a different design. It does not promise the answers of GEOS.':vs=='zenc'?'The Zen C program uses the same method, but it does not have the last improvements of Blood Geo. Zen C does not check indexes and overflow.':'Each number is the ratio of two times.'+(has?'':' We did not measure Rust geo on this computer.');
+$('figs').innerHTML=[[`${rs.filter(r=>r<1).length} of ${n}`,`measurements where Blood is faster than ${NAME[vs]}`],[(rs[(n-1)>>1]/2+rs[n>>1]/2).toFixed(2)+'×','ratio in the middle of the list'],[rs[0].toFixed(rs[0]<.1?3:2)+'×','best ratio'],[rs[n-1].toFixed(2)+'×','worst ratio']].map(a=>`<div><b>${a[0]}</b>${a[1]}</div>`).join('');
+const cols=['blood','zenc','geos',...(has?['geo']:[])];$('all').innerHTML=`<thead><tr><th>Workload</th><th>Vertices</th><th>Blood</th><th>Zen C</th><th>GEOS</th>${has?'<th>Rust geo</th>':''}<th>Blood / GEOS</th></tr></thead><tbody>${D[cpu].map(r=>`<tr><td>${r[1]}, ${r[2]}</td><td>${r[0].toLocaleString('en-US')}</td>${cols.map(c=>`<td>${fmt(r[3][c])}</td>`).join('')}<td>${(r[3].blood/r[3].geos).toFixed(2)}×</td></tr>`).join('')}</tbody>`};
+$('cpu').onclick=e=>{const b=e.target.closest('button');if(b){cpu=b.dataset.m;perf()}};$('vs').onchange=e=>{vs=e.target.value;perf()};
+const tip=e=>{const g=e.target.closest('g[data-t]'),t=$('tip');if(!g){t.style.visibility='hidden';return}const[k,v,a,b,r]=g.dataset.t.split('|'),B=$('chart').getBoundingClientRect();t.innerHTML=`<b>${k}</b><br>${(+v).toLocaleString('en-US')} vertices<br>Blood ${fmt(+a)} ms, ${NAME[vs]} ${fmt(+b)} ms<br>${(+r).toFixed(+r<.1?4:2)}×`;t.style.left=Math.max(0,Math.min(B.width-215,e.clientX-B.left+12))+'px';t.style.top=e.clientY-B.top+14+'px';t.style.visibility='visible'};
+$('dots').onpointermove=tip;$('dots').onpointerdown=tip;$('dots').onpointerleave=()=>$('tip').style.visibility='hidden';
+$('thr').innerHTML=M.map(m=>{const r=D[m].filter(r=>r[1].startsWith('threads')&&r[2]=='intersects'),x=Math.max(...r.map(r=>r[3].geos)),u=r[0][3].blood/r[r.length-1][3].blood,n=r[r.length-1][1].slice(8);return `<div><h3>${m}</h3><p class="small dim">Blood with ${n} threads is ${u.toFixed(1)} times as fast as with 1.</p>${r.map(r=>`<div class="small" style="margin:8px 0 2px">${r[1].slice(8)} thread${r[1]=='threads-1'?'':'s'}</div>`+[['blood','--accent'],['geos','--c2']].map(([k,c])=>`<div class="bar"><i style="width:${100*r[3][k]/x}%;background:var(${c})"></i><span>${fmt(r[3][k])}</span></div>`).join('')).join('')}<div class="key" style="margin-top:8px"><span><i style="background:var(--accent)"></i>Blood</span><span><i style="background:var(--c2)"></i>GEOS</span></div></div>`}).join('');
+const ro=new ResizeObserver(draw);perf();ro.observe($('chart'));
+$('fn').innerHTML=[['intersects','the shapes have a point in common'],['disjoint','the shapes have no point in common'],['contains, within','all of one shape is in the other, and the interiors meet'],['covers, covered_by','all of one shape is in the other'],['touches','the shapes meet, but the interiors do not'],['crosses','the interiors meet in a part of lower dimension'],['overlaps','the shapes have the same dimension, share a part, and each has its own part'],['equals','the shapes have the same points'],['relate','gives the matrix'],['relates_as','the matrix agrees with a pattern'],['contains_point','a point with the given x and y is in a prepared shape']].map(a=>`<tr><td><code>${a[0]}</code></td><td>${a[1]}</td></tr>`).join('');
+document.querySelectorAll('.copy').forEach(b=>b.onclick=()=>navigator.clipboard.writeText($(b.dataset.for).textContent).then(()=>{b.textContent='Copied'},()=>{b.textContent='Select the text to copy it'}));
+}</script></body></html>

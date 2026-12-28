@@ -9,3 +9,4 @@
 - [x] Phase 5: docs, examples, explainer page (`results/phase5.md`)
 - [x] Phase 6: less work per call, a join and `contains_point` (`results/phase6.md`)
 - [x] `docs/index.html` as a private Artifact: https://claude.ai/artifact/7co4k6iGbKkXq95zqMmhhA
+- [x] Public repository

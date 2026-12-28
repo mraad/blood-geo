@@ -2,3 +2,4 @@ target/
 build/
 .resume
 .DS_Store
+CLAUDE.local.md
