@@ -1,0 +1,11 @@
+/// `smoke`: the feasibility checks of `geo`. Only this package links GEOS.
+Package {
+    name: "smoke"
+    entry: "smoke.main"
+    deps: [Dep { name: "geo", caps: [] }]
+    ffi: Ffi {
+        symbols: ["GEOS*"]
+        common: Link { libs: ["geos_c"] }
+        macos: Link { ld_flags: ["-L/opt/homebrew/lib"] }
+    }
+}

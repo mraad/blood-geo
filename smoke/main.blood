@@ -1,0 +1,182 @@
+/// The feasibility checks: `smoke primitives < cases > answers`, and
+/// `smoke native|geos|threads DATA_DIR REPS`, which prints zenc-geo's CSV rows.
+namespace smoke
+
+/// One `[u32 LE length][WKB]` record of a data file.
+@derive(Copy)
+priv struct Rec { priv at: u64, priv len: u64 }
+
+@derive(Copy, Show)
+priv struct BadInput { priv at: u64 }
+
+priv fn records(b: [u8]) -> Vec<Rec> fails { BadInput } {
+    let out: Vec<Rec> = []
+    let at: u64 = 0
+    while at < b.len() {
+        if b.len() - at < 4 { fail BadInput { at } }
+        let len = std.bytes.load_u32_le(b, at).to_u64()
+        at += 4
+        if b.len() - at < len { fail BadInput { at } }
+        out.push(Rec { at, len })
+        at += len
+    }
+    out
+}
+
+/// Two passes to warm up, then `reps` timed passes. Prints median, minimum and checksum.
+priv fn bench(imp: str, op: str, n: u64, reps: u64, f: () -> f64 fails E) needs { std.sys.Stdio } fails { E, std.sys.IoError } {
+    for _ in 0..2u64 { let _ = f()? }
+    let times: Vec<u64> = []
+    let sum = 0.0
+    for _ in 0..reps {
+        let start = std.perf.now_ns()
+        sum = f()?.black_box()
+        times.push(std.perf.now_ns() - start)
+    }
+    times.sort()
+    let med = times[reps / 2].to_f64() / 1000000.0
+    let low = times[0].to_f64() / 1000000.0
+    std.sys.Stdio.write_out("$imp,$op,$n,$med,$low,$sum\n")?
+}
+
+priv fn load(polys: [u8], recs: [Rec]) -> Vec<geo.Polygon> fails { geo.WkbError } {
+    let out: Vec<geo.Polygon> = Vec.with_capacity(recs.len())
+    for r in recs { out.push(geo.Polygon.from_wkb(polys[r.at..r.at + r.len])?) }
+    out
+}
+
+priv fn load_points(b: [u8]) -> Vec<geo.Point> fails { geo.WkbError, BadInput } {
+    let out: Vec<geo.Point> = []
+    for r in records(b)? { out.push(geo.Point.from_wkb(b[r.at..r.at + r.len])?) }
+    out
+}
+
+priv fn count_inside(g: geo.Polygon, pts: [geo.Point]) -> u64 {
+    let k: u64 = 0
+    for p in pts { if g.contains(p.x, p.y) { k += 1 } }
+    k
+}
+
+priv fn run_native(polys: [u8], recs: [Rec], pts: [geo.Point], reps: u64) needs { std.sys.Stdio } fails { geo.WkbError, std.sys.IoError } {
+    let n = recs.len()
+    let per = pts.len() / n
+    bench("blood-native", "load", n, reps) { load(polys, recs)?.len().to_f64() }?
+    let gs = load(polys, recs)?
+    bench("blood-native", "area", n, reps) {
+        let s = 0.0
+        for g in gs { s += g.area() }
+        s
+    }?
+    bench("blood-native", "centroid", n, reps) {
+        let s = 0.0
+        for g in gs {
+            let c = g.centroid()
+            s += c.x + c.y
+        }
+        s
+    }?
+    bench("blood-native", "hull", n, reps) {
+        let s = 0.0
+        for g in gs { s += g.hull_area() }
+        s
+    }?
+    bench("blood-native", "pip", n, reps) {
+        let k: u64 = 0
+        for i in 0..n { k += count_inside(gs[i], pts[i * per..(i + 1) * per]) }
+        k.to_f64()
+    }?
+}
+
+/// Point in polygon on the threads that `BLOOD_THREADS` sets. The checksum is the count.
+priv fn run_threads(polys: [u8], recs: [Rec], pts: [geo.Point], reps: u64) needs { std.sys.Stdio, std.tasks.Tasks } fails { geo.WkbError, std.sys.IoError } {
+    let n = recs.len()
+    let per = pts.len() / n
+    let gs = load(polys, recs)?
+    let ids: Vec<u64> = [i for i in 0..n]
+    let width = std.tasks.Tasks.width()
+    bench("blood-threads-$width", "pip", n, reps) {
+        let counts = std.tasks.par_map_dynamic(ids, 64) { i => count_inside(gs[i], pts[i * per..(i + 1) * per]) }
+        let k: u64 = 0
+        for c in counts { k += c }
+        k.to_f64()
+    }?
+}
+
+priv fn bits(v: f64) -> u64 { if v.is_nan() { 0x7ff8_0000_0000_0000 } else { v.to_bits() } }
+
+/// The words of one case, as `rattle-geo/parity/primitives.cpp` describes them.
+priv fn answer(b: [u8]) -> [u64; 8] {
+    let p: Vec<geo.Point> = []
+    for i in 0..4u64 {
+        p.push(geo.Point {
+            x: std.f64.from_bits(std.bytes.load_u64_le(b, 16 * i)),
+            y: std.f64.from_bits(std.bytes.load_u64_le(b, 16 * i + 8)),
+        })
+    }
+    let first = p[0]
+    p.push(first)
+    let out: [u64; 8] = [0; 8]
+    out[0] = try { geo.orientation(p[0], p[1], p[2])?.to_u64() } catch { geo.NonFinite {} => 9 }
+    out[1] = try { if geo.is_ccw(p)? { 1u64 } else { 0u64 } } catch { geo.NonFinite {} => 9 }
+    match try geo.meeting(p[0], p[1], p[2], p[3]) {
+        .Err(_) => { out[2] = 9 }
+        .Ok(.Apart) => {}
+        .Ok(.Touch { at }) => {
+            out[2] = 1
+            out[3] = bits(at.x)
+            out[4] = bits(at.y)
+        }
+        .Ok(.Proper { at }) => {
+            out[2] = 2
+            out[3] = bits(at.x)
+            out[4] = bits(at.y)
+        }
+        .Ok(.Overlap { from_point, to_point }) => {
+            out[2] = 3
+            out[3] = bits(from_point.x)
+            out[4] = bits(from_point.y)
+            out[5] = bits(to_point.x)
+            out[6] = bits(to_point.y)
+        }
+    }
+    out
+}
+
+priv fn run_primitives() needs { std.sys.Stdio } fails { BadInput, std.sys.IoError } {
+    let input = std.sys.Stdio.read_all_bytes(std.u64.MAX)?
+    let b = input.view_of()
+    if b.len() % 64 != 0 { fail BadInput { at: b.len() } }
+    let out = std.bytes.Bytes.with_capacity(b.len())
+    for k in 0..b.len() / 64 { for w in answer(b[64 * k..64 * k + 64]) { out.push_u64_le(w) } }
+    std.sys.Stdio.write_out(out.view_of())?
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.Overflow, geo.WkbError, BadInput, GeosFailed } {
+    provide { std.sys.Host, std.tasks.PoolTasks, Geos } {
+        let args = std.os.args()
+        if args.len() == 1 && args[0] == "primitives" {
+            run_primitives()?
+            return 0
+        }
+        let reps = if args.len() == 3 { std.num.parse_u64(args[2])? } else { 0u64 }
+        if reps == 0 {
+            std.sys.Stdio.eprintln("usage: smoke primitives | smoke native|geos|threads DATA_DIR REPS")
+            return 2
+        }
+        let dir = args[1].clone()
+        let polys = std.sys.Fs.read("$dir/polys.bin")?
+        let recs = records(polys)?
+        let pts = load_points(std.sys.Fs.read("$dir/points.bin")?)?
+        if recs.is_empty() || pts.len() % recs.len() != 0 { fail BadInput { at: pts.len() } }
+        if args[0] == "native" {
+            run_native(polys, recs, pts, reps)?
+        } else if args[0] == "geos" {
+            run_geos(polys, recs, reps)?
+        } else if args[0] == "threads" {
+            run_threads(polys, recs, pts, reps)?
+        } else {
+            return 2
+        }
+        0
+    }
+}

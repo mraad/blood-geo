@@ -1,0 +1,64 @@
+/// The few GEOS functions that the smoke test calls.
+namespace smoke
+
+@repr(transparent) @derive(Copy)
+priv struct Context { priv raw: u64 }
+
+@repr(transparent) @derive(Copy)
+priv struct Geom { priv raw: u64 }
+
+extern service Geos {
+    fn init() -> Option<Context> = "GEOS_init_r"
+    fn finish(ctx: Context) = "GEOS_finish_r"
+    fn from_wkb(ctx: Context, wkb: [u8]) -> Option<Geom> = "GEOSGeomFromWKB_buf_r"
+    fn destroy(ctx: Context, g: Geom) = "GEOSGeom_destroy_r"
+    fn area(ctx: Context, g: Geom, mut out: f64) -> i32 = "GEOSArea_r"
+    fn intersection(ctx: Context, a: Geom, b: Geom) -> Option<Geom> = "GEOSIntersection_r"
+}
+
+@derive(Copy, Show)
+priv struct GeosFailed { priv call: u8 }
+
+priv fn geos_load(ctx: Context, wkbs: [u8], recs: [Rec]) -> Vec<Geom> needs { Geos } fails { GeosFailed } {
+    let out: Vec<Geom> = Vec.with_capacity(recs.len())
+    for r in recs {
+        let .Some(g) = Geos.from_wkb(ctx, wkbs[r.at..r.at + r.len]) else { fail GeosFailed { call: 1 } }
+        out.push(move g)
+    }
+    out
+}
+
+priv fn geos_area(ctx: Context, g: Geom) -> f64 needs { Geos } fails { GeosFailed } {
+    let a = 0.0
+    if Geos.area(ctx, g, mut a) != 1 { fail GeosFailed { call: 2 } }
+    a
+}
+
+priv fn geos_free(ctx: Context, gs: [Geom]) needs { Geos } { for g in gs { Geos.destroy(ctx, g) } }
+
+priv fn run_geos(polys: [u8], recs: [Rec], reps: u64) needs { Geos, std.sys.Stdio } fails { GeosFailed, std.sys.IoError } {
+    let .Some(ctx) = Geos.init() else { fail GeosFailed { call: 0 } }
+    let n = recs.len()
+    bench("blood-geos", "load", n, reps) {
+        let gs = geos_load(ctx, polys, recs)?
+        geos_free(ctx, gs)
+        n.to_f64()
+    }?
+    let gs = geos_load(ctx, polys, recs)?
+    bench("blood-geos", "area", n, reps) {
+        let s = 0.0
+        for g in gs { s += geos_area(ctx, g)? }
+        s
+    }?
+    bench("blood-geos", "intersection", n, reps) {
+        let s = 0.0
+        for i in 1..n {
+            let .Some(r) = Geos.intersection(ctx, gs[i - 1], gs[i]) else { fail GeosFailed { call: 3 } }
+            s += geos_area(ctx, r)?
+            Geos.destroy(ctx, r)
+        }
+        s
+    }?
+    geos_free(ctx, gs)
+    Geos.finish(ctx)
+}

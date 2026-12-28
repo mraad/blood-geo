@@ -1,0 +1,262 @@
+/// Orientation, segment intersection and ring direction, with the same bits as GEOS 3.15.1.
+///
+/// Ported from `zenc-geo/relate/robust.zc`, which follows the JTS Topology Suite (CGAlgorithmsDD, DD,
+/// RobustLineIntersector, Orientation, Distance; EDL 1.0, see LICENSE-JTS.txt). The order of the
+/// floating-point operations matters: never fuse, reorder or simplify them.
+namespace geo
+
+@derive(Copy)
+pub struct Point { pub x: f64, pub y: f64 }
+
+/// The tested point has a NaN or an infinity. GEOS throws there.
+@derive(Copy, Eq, Show)
+pub struct NonFinite {}
+
+/// What two segments share. An overlap can have equal ends.
+@derive(Copy)
+pub enum Meeting {
+    Apart,
+    /// One point, which is an end of a segment.
+    Touch { at: Point },
+    /// One point, inside both segments.
+    Proper { at: Point },
+    Overlap { from_point: Point, to_point: Point },
+}
+
+priv fn same(a: Point, b: Point) -> bool { a.x == b.x && a.y == b.y }
+
+/// Double-double: the unevaluated sum `hi + lo`.
+@derive(Copy)
+priv struct Dd { priv hi: f64, priv lo: f64 }
+
+priv const SPLIT: f64 = 134217729.0
+
+@inline
+priv fn dd(x: f64) -> Dd { Dd { hi: x, lo: 0.0 } }
+
+@inline
+priv fn dd_add(a: Dd, b: Dd) -> Dd {
+    let s = a.hi + b.hi
+    let t = a.lo + b.lo
+    let e = s - a.hi
+    let f = t - a.lo
+    let s_low = (b.hi - e) + (a.hi - (s - e))
+    let t_low = (b.lo - f) + (a.lo - (t - f))
+    let e2 = s_low + t
+    let h = s + e2
+    let e3 = t_low + (e2 + (s - h))
+    let hi = h + e3
+    Dd { hi, lo: e3 + (h - hi) }
+}
+
+@inline
+priv fn dd_sub(a: Dd, b: Dd) -> Dd { dd_add(a, Dd { hi: -1.0 * b.hi, lo: -1.0 * b.lo }) }
+
+@inline
+priv fn high(a: f64) -> f64 {
+    let c = SPLIT * a
+    c - (c - a)
+}
+
+@inline
+priv fn dd_mul(a: Dd, b: Dd) -> Dd {
+    let hx = high(a.hi)
+    let tx = a.hi - hx
+    let hy = high(b.hi)
+    let ty = b.hi - hy
+    let p = a.hi * b.hi
+    let c = ((((hx * hy - p) + hx * ty) + tx * hy) + tx * ty) + (a.hi * b.lo + a.lo * b.hi)
+    let hi = p + c
+    Dd { hi, lo: c + (p - hi) }
+}
+
+@inline
+priv fn dd_div(a: Dd, b: Dd) -> Dd {
+    let q = a.hi / b.hi
+    let hq = high(q)
+    let tq = q - hq
+    let hy = high(b.hi)
+    let ty = b.hi - hy
+    let p = q * b.hi
+    let u = (((hq * hy - p) + hq * ty) + tq * hy) + tq * ty
+    let c = ((((a.hi - p) - u) + a.lo) - q * b.lo) / b.hi
+    let hi = q + c
+    Dd { hi, lo: (q - hi) + c }
+}
+
+priv fn sign(hi: f64, lo: f64) -> i64 {
+    if hi < 0.0 || (hi == 0.0 && lo < 0.0) {
+        -1
+    } else if hi > 0.0 || (hi == 0.0 && lo > 0.0) {
+        1
+    } else {
+        0
+    }
+}
+
+@inline(never)
+priv fn orientation_dd(a: Point, b: Point, q: Point) -> i64 {
+    let dx1 = dd_add(dd(b.x), dd(-a.x))
+    let dy1 = dd_add(dd(b.y), dd(-a.y))
+    let dx2 = dd_add(dd(q.x), dd(-b.x))
+    let dy2 = dd_add(dd(q.y), dd(-b.y))
+    let d = dd_sub(dd_mul(dx1, dy2), dd_mul(dy1, dx2))
+    sign(d.hi, d.lo)
+}
+
+/// 1 if `q` is left of the line from `a` to `b`, -1 if it is right, 0 if the three are on one line.
+/// As in GEOS, only `q` is checked for a NaN or an infinity.
+pub fn orientation(a: Point, b: Point, q: Point) -> i64 fails { NonFinite } {
+    if !q.x.is_finite() || !q.y.is_finite() { fail NonFinite {} }
+    // Filter of Ozaki et al. 2016: above the error bound, the sign is right.
+    let l = (a.x - q.x) * (b.y - q.y)
+    let r = (a.y - q.y) * (b.x - q.x)
+    let det = l - r
+    if det.abs() >= (l + r).abs() * 3.3306690621773724e-16 { return sign(det, 0.0) }
+    orientation_dd(a, b, q)
+}
+
+// Not `std.f64.min` and `max`: with a NaN, GEOS's std::min and std::max give the first argument.
+priv fn least(a: f64, b: f64) -> f64 { if b < a { b } else { a } }
+
+priv fn greatest(a: f64, b: f64) -> f64 { if a < b { b } else { a } }
+
+priv fn in_box(a: Point, b: Point, q: Point) -> bool {
+    q.x >= (if a.x < b.x { a.x } else { b.x }) && q.x <= (if a.x > b.x { a.x } else { b.x })
+        && q.y >= (if a.y < b.y { a.y } else { b.y }) && q.y <= (if a.y > b.y { a.y } else { b.y })
+}
+
+priv fn boxes_meet(p1: Point, p2: Point, q1: Point, q2: Point) -> bool {
+    !(least(p1.x, p2.x) > greatest(q1.x, q2.x) || greatest(p1.x, p2.x) < least(q1.x, q2.x)
+        || least(p1.y, p2.y) > greatest(q1.y, q2.y) || greatest(p1.y, p2.y) < least(q1.y, q2.y))
+}
+
+priv fn distance(a: Point, b: Point) -> f64 {
+    let dx = a.x - b.x
+    let dy = a.y - b.y
+    (dx * dx + dy * dy).sqrt()
+}
+
+priv fn segment_distance(p: Point, a: Point, b: Point) -> f64 {
+    if same(a, b) { return distance(p, a) }
+    let len2 = (b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)
+    let r = ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / len2
+    if r <= 0.0 { return distance(p, a) }
+    if r >= 1.0 { return distance(p, b) }
+    let s = ((a.y - p.y) * (b.x - a.x) - (a.x - p.x) * (b.y - a.y)) / len2
+    s.abs() * len2.sqrt()
+}
+
+/// The end that is nearest to the other segment. The first one wins a tie.
+priv fn nearest_end(p1: Point, p2: Point, q1: Point, q2: Point) -> Point {
+    let best = p1
+    let least_yet = segment_distance(p1, q1, q2)
+    let d2 = segment_distance(p2, q1, q2)
+    if d2 < least_yet {
+        least_yet = d2
+        best = p2
+    }
+    let d3 = segment_distance(q1, p1, p2)
+    if d3 < least_yet {
+        least_yet = d3
+        best = q1
+    }
+    if segment_distance(q2, p1, p2) < least_yet { best = q2 }
+    best
+}
+
+@inline(never)
+priv fn crossing(p1: Point, p2: Point, q1: Point, q2: Point) -> Point {
+    let px = dd_sub(dd(p1.y), dd(p2.y))
+    let py = dd_sub(dd(p2.x), dd(p1.x))
+    let pw = dd_sub(dd_mul(dd(p1.x), dd(p2.y)), dd_mul(dd(p2.x), dd(p1.y)))
+    let qx = dd_sub(dd(q1.y), dd(q2.y))
+    let qy = dd_sub(dd(q2.x), dd(q1.x))
+    let qw = dd_sub(dd_mul(dd(q1.x), dd(q2.y)), dd_mul(dd(q2.x), dd(q1.y)))
+    let x = dd_sub(dd_mul(py, qw), dd_mul(qy, pw))
+    let y = dd_sub(dd_mul(qx, pw), dd_mul(px, qw))
+    let w = dd_sub(dd_mul(px, qy), dd_mul(qx, py))
+    if !(w.hi == 0.0 && w.lo == 0.0) {
+        let xw = dd_div(x, w)
+        let yw = dd_div(y, w)
+        let c = Point { x: xw.hi + xw.lo, y: yw.hi + yw.lo }
+        if in_box(p1, p2, c) && in_box(q1, q2, c) { return c }
+    }
+    nearest_end(p1, p2, q1, q2)
+}
+
+priv fn overlap(a: Point, b: Point, is_only_end: bool) -> Meeting {
+    if is_only_end && same(a, b) { Meeting.Touch { at: a } } else { Meeting.Overlap { from_point: a, to_point: b } }
+}
+
+priv fn collinear(p1: Point, p2: Point, q1: Point, q2: Point) -> Meeting {
+    let q1p = in_box(p1, p2, q1)
+    let q2p = in_box(p1, p2, q2)
+    let p1q = in_box(q1, q2, p1)
+    let p2q = in_box(q1, q2, p2)
+    if q1p && q2p { return overlap(q1, q2, false) }
+    if p1q && p2q { return overlap(p1, p2, false) }
+    if q1p && p1q { return overlap(q1, p1, !q2p && !p2q) }
+    if q1p && p2q { return overlap(q1, p2, !q2p && !p1q) }
+    if q2p && p1q { return overlap(q2, p1, !q1p && !p2q) }
+    if q2p && p2q { return overlap(q2, p2, !q1p && !p1q) }
+    .Apart
+}
+
+/// What the segments `p1 p2` and `q1 q2` share.
+pub fn meeting(p1: Point, p2: Point, q1: Point, q2: Point) -> Meeting fails { NonFinite } {
+    if !boxes_meet(p1, p2, q1, q2) { return .Apart }
+    let pq1 = orientation(p1, p2, q1)?
+    let pq2 = orientation(p1, p2, q2)?
+    if pq1 * pq2 > 0 { return .Apart }
+    let qp1 = orientation(q1, q2, p1)?
+    let qp2 = orientation(q1, q2, p2)?
+    if qp1 * qp2 > 0 { return .Apart }
+    if pq1 == 0 && pq2 == 0 && qp1 == 0 && qp2 == 0 { return collinear(p1, p2, q1, q2) }
+    if pq1 != 0 && pq2 != 0 && qp1 != 0 && qp2 != 0 { return Meeting.Proper { at: crossing(p1, p2, q1, q2) } }
+    // Equal ends come first: an orientation can be 0 for a point that is only very near.
+    let at = if same(p1, q1) || same(p1, q2) {
+        p1
+    } else if same(p2, q1) || same(p2, q2) {
+        p2
+    } else if pq1 == 0 {
+        q1
+    } else if pq2 == 0 {
+        q2
+    } else if qp1 == 0 {
+        p1
+    } else {
+        p2
+    }
+    Meeting.Touch { at }
+}
+
+/// Whether a closed ring turns counter-clockwise. A flat ring gives false.
+pub fn is_ccw(ring: [Point]) -> bool fails { NonFinite } {
+    if ring.len() < 4 { return false }
+    let m = ring.len() - 1
+    // The last rising segment that reaches the highest y, then the next falling one.
+    let hi: u64 = 0
+    let top = ring[0].y
+    let prev = ring[0].y
+    for i in 1..=m {
+        let y = ring[i].y
+        if y > prev && y >= top {
+            hi = i
+            top = y
+        }
+        prev = y
+    }
+    if hi == 0 { return false }
+    let low = (hi + 1) % m
+    while low != hi && ring[low].y == top { low = (low + 1) % m }
+    let up = ring[hi]
+    let up_low = ring[hi - 1]
+    let down_low = ring[low]
+    let down = ring[if low > 0 { low - 1 } else { m - 1 }]
+    if same(up, down) {
+        if same(up_low, up) || same(down_low, up) || same(up_low, down_low) { return false }
+        return orientation(up_low, up, down_low)? == 1
+    }
+    down.x - up.x < 0.0
+}

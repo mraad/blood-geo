@@ -1,0 +1,138 @@
+/// Polygons with one ring: WKB, area, centroid, convex hull and point in polygon.
+/// The same algorithms as `zenc-geo/native.zc`.
+namespace geo
+
+@derive(Copy, Eq, Show)
+pub enum WkbError { NotSupported, BadLength, NotClosed, NotFinite }
+
+/// A closed ring of at least 4 vertices, all finite, as interleaved x and y.
+pub struct Polygon { priv xy: Vec<f64> }
+
+priv fn f64_at(b: [u8], at: u64) -> f64 { std.f64.from_bits(std.bytes.load_u64_le(b, at)) }
+
+/// Little-endian WKB Point.
+pub fn Point.from_wkb(b: [u8]) -> Point fails { WkbError } {
+    if b.len() != 21 { fail .BadLength }
+    if b[0] != 1 || std.bytes.load_u32_le(b, 1) != 1 { fail .NotSupported }
+    let p = Point { x: f64_at(b, 5), y: f64_at(b, 13) }
+    if !p.x.is_finite() || !p.y.is_finite() { fail .NotFinite }
+    p
+}
+
+/// Little-endian WKB Polygon with one ring.
+pub fn Polygon.from_wkb(b: [u8]) -> Polygon fails { WkbError } {
+    if b.len() < 13 { fail .BadLength }
+    if b[0] != 1 || std.bytes.load_u32_le(b, 1) != 3 || std.bytes.load_u32_le(b, 5) != 1 { fail .NotSupported }
+    let count = std.bytes.load_u32_le(b, 9).to_u64()
+    if b.len() != 13 + 16 * count { fail .BadLength }
+    if count < 4 { fail .NotClosed }
+    let body = b[13..]
+    let last = 16 * (count - 1)
+    if f64_at(body, 0) != f64_at(body, last) || f64_at(body, 8) != f64_at(body, last + 8) { fail .NotClosed }
+    let xy: Vec<f64> = Vec.filled(2 * count, 0.0)
+    for i in 0..xy.len() { xy[i] = f64_at(body, 8 * i) }
+    // Branch-free: adding 1 << 52 carries into bit 63 only if all exponent bits are set.
+    let carry: u64 = 0
+    for v in xy { carry |= (v.to_bits() & 0x7ff0_0000_0000_0000) + 0x0010_0000_0000_0000 }
+    if carry >> 63 != 0 { fail .NotFinite }
+    Polygon { xy }
+}
+
+/// Unsigned area. x is relative to the first vertex, which keeps small areas at map coordinates.
+pub fn Polygon.area(g: Polygon) -> f64 {
+    let p = g.xy.view_of()
+    let x0 = p[0]
+    let s = 0.0
+    let i: u64 = 0
+    while i + 3 < p.len() {
+        s += ((p[i] - x0) + (p[i + 2] - x0)) * (p[i + 3] - p[i + 1])
+        i += 2
+    }
+    s.abs() / 2.0
+}
+
+/// Area-weighted centroid. For a ring with area 0 it is the middle of the envelope.
+pub fn Polygon.centroid(g: Polygon) -> Point {
+    let p = g.xy.view_of()
+    let x0 = p[0]
+    let y0 = p[1]
+    let a2 = 0.0
+    let cx = 0.0
+    let cy = 0.0
+    let i: u64 = 0
+    while i + 3 < p.len() {
+        let xa = p[i] - x0
+        let ya = p[i + 1] - y0
+        let xb = p[i + 2] - x0
+        let yb = p[i + 3] - y0
+        let cr = xa * yb - xb * ya
+        a2 += cr
+        cx += (xa + xb) * cr
+        cy += (ya + yb) * cr
+        i += 2
+    }
+    if a2 == 0.0 {
+        let x1 = x0
+        let y1 = y0
+        let x2 = x0
+        let y2 = y0
+        for k in 0..p.len() / 2 {
+            x1 = least(x1, p[2 * k])
+            x2 = greatest(x2, p[2 * k])
+            y1 = least(y1, p[2 * k + 1])
+            y2 = greatest(y2, p[2 * k + 1])
+        }
+        return Point { x: (x1 + x2) / 2.0, y: (y1 + y2) / 2.0 }
+    }
+    Point { x: x0 + cx / (3.0 * a2), y: y0 + cy / (3.0 * a2) }
+}
+
+priv fn cross(o: Point, a: Point, b: Point) -> f64 { (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x) }
+
+/// Adds `q` to a chain that turns left. Vertices before `keep` stay.
+priv fn chain_push(mut h: Vec<Point>, q: Point, keep: u64) {
+    while h.len() > keep && cross(h[h.len() - 2], h[h.len() - 1], q) <= 0.0 { h.truncate(h.len() - 1) }
+    h.push(q)
+}
+
+/// Area of the convex hull (Andrew's monotone chain).
+pub fn Polygon.hull_area(g: Polygon) -> f64 {
+    let p = g.xy.view_of()
+    let n = p.len() / 2 - 1
+    let pts: Vec<Point> = Vec.with_capacity(n)
+    for i in 0..n { pts.push(Point { x: p[2 * i], y: p[2 * i + 1] }) }
+    pts.sort_unstable_by { (a: Point, b: Point) -> std.Ordering =>
+        if a.x < b.x || (a.x == b.x && a.y < b.y) {
+            .Less
+        } else if a.x == b.x && a.y == b.y {
+            .Equal
+        } else {
+            .Greater
+        }
+    }
+    let h: Vec<Point> = Vec.with_capacity(2 * n)
+    for q in pts { chain_push(mut h, q, 1) }
+    let lower = h.len()
+    let i = n - 1
+    while i > 0 {
+        i -= 1
+        chain_push(mut h, pts[i], lower)
+    }
+    let s = 0.0
+    for j in 1..h.len() { s += ((h[j - 1].x - h[0].x) + (h[j].x - h[0].x)) * (h[j].y - h[j - 1].y) }
+    s.abs() / 2.0
+}
+
+/// Crossing-number test. A point exactly on the boundary may go either way.
+pub fn Polygon.contains(g: Polygon, x: f64, y: f64) -> bool {
+    let p = g.xy.view_of()
+    let is_inside = false
+    let i: u64 = 0
+    while i + 3 < p.len() {
+        let ya = p[i + 1]
+        let yb = p[i + 3]
+        if (ya > y) != (yb > y) && x < p[i] + (y - ya) * (p[i + 2] - p[i]) / (yb - ya) { is_inside = !is_inside }
+        i += 2
+    }
+    is_inside
+}
