@@ -1,0 +1,178 @@
+/// The edges of one geometry in play, and the sections they give. Ported from `zenc-geo/relate/edges.zc`, which has the
+/// rules of RelateSegmentString and EdgeSegmentIntersector in JTS (LICENSE-JTS.txt).
+namespace geo
+
+/// One line or ring, without repeated points. Shells turn clockwise and holes counter-clockwise, so the interior is always on
+/// the right.
+@derive(Copy)
+priv struct Path {
+    /// In the points of [[Edges]].
+    priv first: u64,
+    priv count: u64,
+    priv elem: u64,
+    /// The ring in the element: 0 for a shell. -1 for a line.
+    priv ring: i64,
+    priv polygonal: Option<u64>,
+    priv is_area: bool,
+    priv is_closed: bool,
+}
+
+/// The segment from point `at` to the next one.
+@derive(Copy)
+priv struct Segment { priv path: u64, priv at: u64 }
+
+/// Consecutive segments that go into the same quadrant. They can't meet each other, and the envelope of any part of a chain is
+/// that of its two ends.
+@derive(Copy)
+priv struct Chain {
+    priv path: u64,
+    /// The points `first..=last`. A line or ring with one distinct point has both equal.
+    priv first: u64,
+    priv last: u64,
+    priv envelope: Rect,
+}
+
+priv struct Edges {
+    priv side: u64,
+    priv points: Vec<Point>,
+    priv paths: Vec<Path>,
+    priv chains: Vec<Chain>,
+}
+
+priv fn no_edges(side: u64) -> Edges { Edges { side, points: [], paths: [], chains: [] } }
+
+/// 0 to 3, also for two equal points.
+priv fn turn(a: Point, b: Point) -> u64 {
+    if b.x >= a.x { if b.y >= a.y { 0 } else { 3 } } else if b.y >= a.y { 1 } else { 2 }
+}
+
+// Not `least` and `greatest`: with a NaN these give the second point.
+priv fn chain_envelope(a: Point, b: Point) -> Rect {
+    Rect {
+        x0: if a.x < b.x { a.x } else { b.x },
+        y0: if a.y < b.y { a.y } else { b.y },
+        x1: if a.x < b.x { b.x } else { a.x },
+        y1: if a.y < b.y { b.y } else { a.y },
+    }
+}
+
+priv fn add_chains(mut e: Edges, path: u64, first: u64, box: Rect) {
+    let past = e.points.len()
+    let from = first
+    for k in (if past - first == 1 { first } else { first + 1 })..past {
+        if k > first && k + 1 < past
+            && turn(e.points[k - 1], e.points[k]) == turn(e.points[k], e.points[k + 1]) { continue }
+        let envelope = chain_envelope(e.points[from], e.points[k])
+        if rects_meet(box, envelope) { e.chains.push(Chain { path, first: from, last: k, envelope }) }
+        from = k
+    }
+}
+
+/// The lines and rings of one geometry that meet the box.
+priv fn edges_of(g: Geom, side: u64, box: Rect) -> Edges fails { NonFinite } {
+    let e = no_edges(side)
+    for i in 0..g.elems.len() {
+        let is_area = g.elems[i].kind == .Polygon
+        if g.elems[i].is_empty || !(is_area || is_line(g.elems[i].kind)) { continue }
+        if !rects_meet(box, g.elems[i].envelope) { continue }
+        let polygonal: Option<u64> = if !is_area {
+            .None
+        } else if is_polygonal(g, i) {
+            .Some(i)
+        } else {
+            g.elems[i].parent
+        }
+        for k in 0..g.elems[i].ring_count {
+            let r = g.elems[i].first_ring + k
+            if g.rings[r].count == 0 || (is_area && !rects_meet(box, g.rings[r].envelope)) { continue }
+            let first = e.points.len()
+            push_ring(mut e.points, g, r, is_area, k == 0)?
+            let last = e.points.len() - 1
+            let is_closed = same(e.points[first], e.points[last])
+            e.paths.push(Path {
+                first,
+                count: last + 1 - first,
+                elem: i,
+                ring: if is_area { k.to_i64() } else { -1 },
+                polygonal,
+                is_area,
+                is_closed,
+            })
+            let path = e.paths.len() - 1
+            add_chains(mut e, path, first, box)
+        }
+    }
+    e
+}
+
+/// Whether the point belongs to this segment and not to the next one.
+priv fn owns(e: Edges, u: Segment, p: Point) -> bool {
+    if same(p, e.points[u.at]) || !same(p, e.points[u.at + 1]) { return true }
+    !e.paths[u.path].is_closed && u.at + 2 == e.paths[u.path].first + e.paths[u.path].count
+}
+
+priv fn section_at(e: Edges, u: Segment, p: Point) -> Section {
+    let first = e.paths[u.path].first
+    let last = first + e.paths[u.path].count - 1
+    let is_closed = e.paths[u.path].is_closed
+    let is_start = same(e.points[u.at], p)
+    let is_stop = same(e.points[u.at + 1], p)
+    let before: Option<Point> = if !is_start {
+        .Some(e.points[u.at])
+    } else if u.at > first {
+        .Some(e.points[u.at - 1])
+    } else if is_closed {
+        .Some(e.points[last - 1])
+    } else {
+        .None
+    }
+    let after: Option<Point> = if !is_stop {
+        .Some(e.points[u.at + 1])
+    } else if u.at + 1 < last {
+        .Some(e.points[u.at + 2])
+    } else if is_closed {
+        .Some(e.points[first + 1])
+    } else {
+        .None
+    }
+    Section {
+        at: p,
+        before,
+        after,
+        elem: e.paths[u.path].elem,
+        ring: e.paths[u.path].ring,
+        polygonal: e.paths[u.path].polygonal,
+        side: e.side,
+        is_area: e.paths[u.path].is_area,
+        is_vertex: is_start || is_stop,
+    }
+}
+
+priv fn chain_tree(e: Edges) -> Tree { tree_over([c.envelope for c in e.chains]) }
+
+/// A segment and its chain.
+@derive(Copy)
+priv struct Near { priv segment: Segment, priv chain: u64 }
+
+/// Finds the segments with `q` in their box, below node `n`.
+priv fn find_near(e: Edges, t: Tree, n: u64, q: Point, mut out: Vec<Near>) {
+    let node = t.nodes[n]
+    if !rect_has(node.envelope, q) { return }
+    if !node.is_leaf {
+        for k in node.first..node.end { find_near(e, t, k, q, mut out) }
+        return
+    }
+    let c = e.chains[node.first]
+    if c.first < c.last { find_near_in_chain(e, node.first, c.first, c.last, q, mut out) }
+}
+
+priv fn find_near_in_chain(e: Edges, chain: u64, i: u64, j: u64, q: Point, mut out: Vec<Near>) {
+    if !in_box(e.points[i], e.points[j], q) { return }
+    if j - i == 1 {
+        out.push(Near { segment: Segment { path: e.chains[chain].path, at: i }, chain })
+        return
+    }
+    let mid = (i + j) / 2
+    find_near_in_chain(e, chain, i, mid, q, mut out)
+    find_near_in_chain(e, chain, mid, j, q, mut out)
+}

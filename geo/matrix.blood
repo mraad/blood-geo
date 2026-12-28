@@ -1,0 +1,223 @@
+/// The DE-9IM matrix and the rules of each predicate. Ported from `zenc-geo/relate/matrix.zc`, which has the rules of
+/// RelateNG in JTS and GEOS 3.15.1 (LICENSE-JTS.txt).
+///
+/// The cells only rise while the engine runs. So each predicate has one test for "decided": once it is true, later
+/// updates can't change the answer, and the engine stops.
+namespace geo
+
+/// Why two geometries have no answer. GEOS 3.15.1 has none either: it throws, or it crashes.
+@derive(Copy, Eq, Show)
+pub enum RelateError {
+    /// The answer needs a point with a NaN or an infinity.
+    NonFinite,
+    /// The pattern doesn't have 9 symbols from `TF*012`.
+    BadPattern,
+    /// An empty line next to a point in a collection, against an empty geometry. GEOS crashes there
+    /// (<https://github.com/libgeos/geos/issues/1594>).
+    EmptyMember,
+    /// An edge without a direction, or a node without edges.
+    Degenerate,
+}
+
+/// Where a point lies in a geometry.
+@derive(Copy, Eq, Show)
+priv enum Location { Interior, Boundary, Exterior }
+
+priv fn index_of(l: Location) -> u64 {
+    match l {
+        .Interior => 0,
+        .Boundary => 1,
+        .Exterior => 2,
+    }
+}
+
+@derive(Copy, Eq, Show)
+priv enum Predicate {
+    Intersects,
+    Disjoint,
+    Equals,
+    Touches,
+    Crosses,
+    Within,
+    Contains,
+    Overlaps,
+    Covers,
+    CoveredBy,
+    Relate,
+    Pattern,
+}
+
+// Cells: the row is the location in A, the column is the location in B. A value is a dimension, or -1 for F.
+priv const II: u64 = 0
+priv const IB: u64 = 1
+priv const IE: u64 = 2
+priv const BI: u64 = 3
+priv const BB: u64 = 4
+priv const BE: u64 = 5
+priv const EI: u64 = 6
+priv const EB: u64 = 7
+priv const EE: u64 = 8
+
+// Symbols of a pattern that are not a dimension. F is -1, as in a cell.
+priv const ANY_DIMENSION: i64 = -2
+priv const DONT_CARE: i64 = -3
+
+/// How the matrix is filled so far, and the answer once it is decided.
+priv struct Progress {
+    priv op: Predicate,
+    priv known: Option<bool>,
+    priv dim_a: i64,
+    priv dim_b: i64,
+    priv cells: [i64; 9],
+    priv pattern: [i64; 9],
+    priv has_nine_symbols: bool,
+    priv has_lower_case: bool,
+}
+
+priv fn progress(op: Predicate) -> Progress {
+    let f: i64 = -1
+    Progress {
+        op,
+        known: .None,
+        dim_a: -1,
+        dim_b: -1,
+        cells: [f, f, f, f, f, f, f, f, 2],
+        pattern: [f, f, f, f, f, f, f, f, f],
+        has_nine_symbols: false,
+        has_lower_case: false,
+    }
+}
+
+/// As in GEOS, an unknown symbol is an error at once, but a wrong length only when the pattern is used.
+priv fn progress_to_pattern(pattern: str) -> Progress fails { RelateError } {
+    let p = progress(.Pattern)
+    p.has_nine_symbols = pattern.len() == 9
+    for i in 0..std.num.min(pattern.len(), 9) {
+        let c = pattern.byte(i)
+        if c == 'f' || c == 't' { p.has_lower_case = true }
+        p.pattern[i] = match c {
+            'F' | 'f' => -1,
+            'T' | 't' => ANY_DIMENSION,
+            '*' => DONT_CARE,
+            '0' => 0,
+            '1' => 1,
+            '2' => 2,
+            _ => { fail .BadPattern }
+        }
+    }
+    p
+}
+
+priv fn needs_self_noding(p: Progress) -> bool { p.op != .Intersects && p.op != .Disjoint }
+
+/// Whether the answer is false for geometries that don't meet.
+priv fn needs_contact(p: Progress) -> bool {
+    if p.op == .Pattern {
+        for c in [II, IB, BI, BB] {
+            if p.pattern[c] == ANY_DIMENSION || p.pattern[c] >= 0 { return true }
+        }
+        return false
+    }
+    p.op != .Disjoint && p.op != .Equals && p.op != .Relate
+}
+
+/// Whether A (or B) must cover the other geometry.
+priv fn must_cover(p: Progress, is_a: bool) -> bool {
+    if is_a { p.op == .Contains || p.op == .Covers } else { p.op == .Within || p.op == .CoveredBy }
+}
+
+/// Whether parts of A (or B) outside the other geometry matter.
+priv fn needs_exterior(p: Progress, is_a: bool) -> bool { needs_self_noding(p) && !must_cover(p, is_a) }
+
+priv fn is_decided(p: Progress) -> bool {
+    let has_ii = p.cells[II] >= 0
+    let has_ie = p.cells[IE] >= 0
+    let has_ei = p.cells[EI] >= 0
+    match p.op {
+        .Equals => has_ie || has_ei || p.cells[BE] >= 0 || p.cells[EB] >= 0,
+        .Touches => has_ii,
+        .Crosses => {
+            if p.dim_a == 1 && p.dim_b == 1 {
+                p.cells[II] > 0
+            } else if p.dim_a < p.dim_b {
+                has_ii && has_ie
+            } else {
+                p.dim_a > p.dim_b && has_ii && has_ei
+            }
+        }
+        .Within | .CoveredBy => has_ie || p.cells[BE] >= 0,
+        .Contains | .Covers => has_ei || p.cells[EB] >= 0,
+        .Overlaps => has_ie && has_ei && (if p.dim_a == 1 { p.cells[II] == 1 } else { has_ii }),
+        .Pattern => {
+            for i in 0..9 {
+                let want = p.pattern[i]
+                if want == DONT_CARE { continue }
+                if want == ANY_DIMENSION {
+                    if p.cells[i] < 0 { return false }
+                } else if p.cells[i] > want {
+                    return true
+                }
+            }
+            false
+        }
+        .Intersects | .Disjoint | .Relate => false,
+    }
+}
+
+priv fn fits_pattern(p: Progress) -> bool fails { RelateError } {
+    if !p.has_nine_symbols { fail .BadPattern }
+    // Lower-case symbols pass the parser and then match nothing, as in GEOS.
+    if p.has_lower_case { return false }
+    for i in 0..9 {
+        let want = p.pattern[i]
+        if want != DONT_CARE && !(if want == ANY_DIMENSION { p.cells[i] >= 0 } else { p.cells[i] == want }) {
+            return false
+        }
+    }
+    true
+}
+
+/// The answer for the matrix as it is now.
+priv fn answer(p: Progress) -> bool fails { RelateError } {
+    let da = p.dim_a
+    let db = p.dim_b
+    let has_ii = p.cells[II] >= 0
+    let has_ie = p.cells[IE] >= 0
+    let has_ei = p.cells[EI] >= 0
+    let is_a_inside = !has_ie && p.cells[BE] < 0
+    let is_b_inside = !has_ei && p.cells[EB] < 0
+    let do_meet = has_ii || p.cells[IB] >= 0 || p.cells[BI] >= 0 || p.cells[BB] >= 0
+    match p.op {
+        .Equals => da == db && has_ii && is_a_inside && is_b_inside,
+        .Touches => da >= 0 && db >= 0 && (da > 0 || db > 0) && !has_ii && do_meet,
+        .Crosses => {
+            if da == 1 && db == 1 {
+                p.cells[II] == 0
+            } else if da >= 0 && da < db {
+                has_ii && has_ie
+            } else {
+                db >= 0 && da > db && has_ii && has_ei
+            }
+        }
+        .Within => has_ii && is_a_inside,
+        .Contains => has_ii && is_b_inside,
+        .CoveredBy => do_meet && is_a_inside,
+        .Covers => do_meet && is_b_inside,
+        .Overlaps => da == db && da >= 0 && (if da == 1 { p.cells[II] == 1 } else { has_ii }) && has_ie && has_ei,
+        .Pattern => fits_pattern(p)?,
+        .Intersects => false,
+        .Disjoint | .Relate => true,
+    }
+}
+
+/// Raises one cell. `is_a_first` is false if `l1` is a location in B.
+priv fn raise(mut p: Progress, is_a_first: bool, l1: Location, l2: Location, dim: i64) fails { RelateError } {
+    if !needs_self_noding(p) {
+        if l1 != .Exterior && l2 != .Exterior && p.known is .None { p.known = .Some(p.op == .Intersects) }
+        return
+    }
+    let c = if is_a_first { 3 * index_of(l1) + index_of(l2) } else { 3 * index_of(l2) + index_of(l1) }
+    if dim <= p.cells[c] { return }
+    p.cells[c] = dim
+    if p.known is .None && is_decided(p) { p.known = .Some(answer(p)?) }
+}

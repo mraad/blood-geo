@@ -131,6 +131,10 @@ priv fn boxes_meet(p1: Point, p2: Point, q1: Point, q2: Point) -> bool {
         || least(p1.y, p2.y) > greatest(q1.y, q2.y) || greatest(p1.y, p2.y) < least(q1.y, q2.y))
 }
 
+priv fn is_on_segment(q: Point, a: Point, b: Point) -> bool fails { NonFinite } {
+    in_box(a, b, q) && (same(q, a) || orientation(a, b, q)? == 0)
+}
+
 priv fn distance(a: Point, b: Point) -> f64 {
     let dx = a.x - b.x
     let dy = a.y - b.y

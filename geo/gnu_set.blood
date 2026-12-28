@@ -1,0 +1,186 @@
+/// A set of points as `std::set` and `std::map` of libstdc++ build it: a red-black tree. Ported from
+/// `zenc-geo/relate/nanset.zc`.
+///
+/// Used only for input with a NaN or an infinity. A NaN is neither smaller nor larger than another value, so the answer to
+/// "is this point in the set" depends on the shape of the tree, and GEOS gives that answer.
+namespace geo
+
+priv const NONE: u64 = std.u64.MAX
+
+@derive(Copy)
+priv struct SetNode {
+    priv key: Point,
+    priv count: u64,
+    priv left: u64,
+    priv right: u64,
+    priv up: u64,
+    priv is_red: bool,
+}
+
+priv struct GnuSet { priv nodes: Vec<SetNode>, priv root: u64 }
+
+priv fn gnu_set() -> GnuSet { GnuSet { nodes: [], root: NONE } }
+
+priv fn compare_f64(a: f64, b: f64) -> Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+
+/// By x and then by y. A NaN is equal to everything.
+priv fn compare_points(a: Point, b: Point) -> Ordering {
+    let c = compare_f64(a.x, b.x)
+    if c == .Equal { compare_f64(a.y, b.y) } else { c }
+}
+
+priv fn is_before(a: Point, b: Point) -> bool { compare_points(a, b) == .Less }
+
+priv fn child(s: GnuSet, x: u64, is_left: bool) -> u64 { if is_left { s.nodes[x].left } else { s.nodes[x].right } }
+
+priv fn set_child(mut s: GnuSet, x: u64, is_left: bool, to: u64) {
+    if is_left { s.nodes[x].left = to } else { s.nodes[x].right = to }
+}
+
+/// The first node, or the last one.
+priv fn set_end(s: GnuSet, is_first: bool) -> u64 {
+    let x = s.root
+    while x != NONE && child(s, x, is_first) != NONE { x = child(s, x, is_first) }
+    x
+}
+
+/// The next node in order, or the one before.
+priv fn set_step(s: GnuSet, from: u64, is_back: bool) -> u64 {
+    let x = from
+    let y = child(s, x, is_back)
+    if y != NONE {
+        while y != NONE {
+            x = y
+            y = child(s, x, !is_back)
+        }
+        return x
+    }
+    y = s.nodes[x].up
+    while y != NONE && x == child(s, y, is_back) {
+        x = y
+        y = s.nodes[x].up
+    }
+    y
+}
+
+priv fn set_lower(s: GnuSet, k: Point) -> u64 {
+    let y = NONE
+    let x = s.root
+    while x != NONE {
+        if is_before(s.nodes[x].key, k) {
+            x = s.nodes[x].right
+        } else {
+            y = x
+            x = s.nodes[x].left
+        }
+    }
+    y
+}
+
+/// The node that holds `k`.
+priv fn set_find(s: GnuSet, k: Point) -> Option<u64> {
+    let y = set_lower(s, k)
+    if y == NONE || is_before(k, s.nodes[y].key) { .None } else { .Some(y) }
+}
+
+priv fn set_rotate(mut s: GnuSet, x: u64, is_left: bool) {
+    let y = child(s, x, !is_left)
+    let mid = child(s, y, is_left)
+    set_child(mut s, x, !is_left, mid)
+    if mid != NONE { s.nodes[mid].up = x }
+    let up = s.nodes[x].up
+    s.nodes[y].up = up
+    if up == NONE {
+        s.root = y
+    } else {
+        let was_left = s.nodes[up].left == x
+        set_child(mut s, up, was_left, y)
+    }
+    set_child(mut s, y, is_left, x)
+    s.nodes[x].up = y
+}
+
+/// Links a new node below `p` and restores the balance.
+priv fn set_link(mut s: GnuSet, k: Point, p: u64, is_left: bool) {
+    let x = s.nodes.len()
+    s.nodes.push(SetNode { key: k, count: 1, left: NONE, right: NONE, up: p, is_red: true })
+    if p == NONE { s.root = x } else { set_child(mut s, p, is_left, x) }
+    while x != s.root && s.nodes[s.nodes[x].up].is_red {
+        let up = s.nodes[x].up
+        let top = s.nodes[up].up
+        let is_up_left = s.nodes[top].left == up
+        let uncle = child(s, top, !is_up_left)
+        if uncle != NONE && s.nodes[uncle].is_red {
+            s.nodes[up].is_red = false
+            s.nodes[uncle].is_red = false
+            s.nodes[top].is_red = true
+            x = top
+            continue
+        }
+        if x == child(s, up, !is_up_left) {
+            x = up
+            set_rotate(mut s, x, is_up_left)
+        }
+        let above = s.nodes[x].up
+        s.nodes[above].is_red = false
+        s.nodes[top].is_red = true
+        set_rotate(mut s, top, !is_up_left)
+    }
+    let root = s.root
+    s.nodes[root].is_red = false
+}
+
+/// `insert(k)`
+priv fn set_insert(mut s: GnuSet, k: Point) {
+    let y = NONE
+    let x = s.root
+    let is_less = true
+    while x != NONE {
+        y = x
+        is_less = is_before(k, s.nodes[x].key)
+        x = child(s, x, is_less)
+    }
+    let j = y
+    if is_less && y != NONE { j = if y == set_end(s, true) { NONE } else { set_step(s, y, true) } }
+    if j == NONE || is_before(s.nodes[j].key, k) {
+        let is_left = y == NONE || is_before(k, s.nodes[y].key)
+        set_link(mut s, k, y, is_left)
+    }
+}
+
+/// `insert(end(), k)`, as in the constructor from a range.
+priv fn set_append(mut s: GnuSet, k: Point) {
+    let last = set_end(s, false)
+    if last != NONE && is_before(s.nodes[last].key, k) {
+        let is_left = is_before(k, s.nodes[last].key)
+        set_link(mut s, k, last, is_left)
+    } else {
+        set_insert(mut s, k)
+    }
+}
+
+/// `map[k] = (count of k) + 1`
+priv fn set_count(mut s: GnuSet, k: Point) {
+    let y = set_lower(s, k)
+    if y == NONE {
+        set_append(mut s, k)
+        return
+    }
+    if !is_before(k, s.nodes[y].key) {
+        s.nodes[y].count += 1
+        return
+    }
+    if y == set_end(s, true) {
+        set_link(mut s, k, y, true)
+        return
+    }
+    let before = set_step(s, y, true)
+    if !is_before(s.nodes[before].key, k) {
+        set_insert(mut s, k)
+    } else if s.nodes[before].right == NONE {
+        let is_left = is_before(k, s.nodes[before].key)
+        set_link(mut s, k, before, is_left)
+    } else {
+        set_link(mut s, k, y, true)
+    }
+}

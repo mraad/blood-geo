@@ -1,0 +1,262 @@
+/// The topology at one point. A section is the part of a line or ring that passes through the point. All sections at the
+/// point give the edges around it, in angle order, with the location of each geometry on the left, on the edge and on the
+/// right. Ported from `zenc-geo/relate/node.zc`, which has the rules of NodeSection, PolygonNodeConverter, RelateNode,
+/// RelateEdge and PolygonNodeTopology in JTS (LICENSE-JTS.txt).
+namespace geo
+
+priv struct Section {
+    priv at: Point,
+    /// The vertex before `at` on the line or ring, `.None` at the end of an open line.
+    priv before: Option<Point>,
+    priv after: Option<Point>,
+    priv elem: u64,
+    /// The ring in the element: 0 for a shell. -1 for a line.
+    priv ring: i64,
+    /// The polygon or multipolygon that isn't a member of a multipolygon.
+    priv polygonal: Option<u64>,
+    /// 0 for A, 1 for B.
+    priv side: u64,
+    priv is_area: bool,
+    /// `at` is a vertex here, not a point inside a segment.
+    priv is_vertex: bool,
+}
+
+/// An edge direction at the node. `locations` has left, on and right for A, then for B.
+@derive(Copy)
+priv struct Direction {
+    priv to: Point,
+    priv locations: [Option<Location>; 6],
+    /// 1 for a line, 2 for an area, for A and B.
+    priv dims: [Option<i64>; 2],
+}
+
+priv struct Star { priv at: Point, priv directions: Vec<Direction> }
+
+priv fn compare_ends(a: Option<Point>, b: Option<Point>) -> Ordering {
+    let .Some(p) = a else { return if b is .None { .Equal } else { .Less } }
+    let .Some(q) = b else { return .Greater }
+    compare_points(p, q)
+}
+
+/// The order of GEOS for the sections of one node: A before B, then lines before areas, the element, the ring and the two
+/// vertices.
+priv fn compare_sections(a: Section, b: Section) -> Ordering {
+    if a.side != b.side { return a.side.cmp(b.side) }
+    if a.is_area != b.is_area { return if a.is_area { .Greater } else { .Less } }
+    if a.elem != b.elem { return a.elem.cmp(b.elem) }
+    if a.ring != b.ring { return a.ring.cmp(b.ring) }
+    let c = compare_ends(a.before, b.before)
+    if c == .Equal { compare_ends(a.after, b.after) } else { c }
+}
+
+/// By point, and then in the order of [[compare_sections]].
+priv fn compare_placed(a: Section, b: Section) -> Ordering {
+    let c = compare_points(a.at, b.at)
+    if c == .Equal { compare_sections(a, b) } else { c }
+}
+
+/// The sections of one node, sorted from the order in which they were found. A NaN vertex is equal to every other one, so
+/// the result then depends on the sort, as in GEOS.
+priv fn sorted_as_found(sections: [Section]) -> Vec<Section> {
+    let order = [i for i in 0..sections.len()]
+    gnu_sort(mut order) { a, b => compare_sections(sections[a], sections[b]) == .Less }
+    [sections[i].clone() for i in order]
+}
+
+priv fn quadrant(o: Point, p: Point) -> i64 fails { RelateError } {
+    let dx = p.x - o.x
+    let dy = p.y - o.y
+    if dx == 0.0 && dy == 0.0 { fail .Degenerate }
+    if dx >= 0.0 { if dy >= 0.0 { 0 } else { 3 } } else if dy >= 0.0 { 1 } else { 2 }
+}
+
+/// Compares the angles of `o p` and `o q`, counter-clockwise from the positive x axis: 1 if that of `p` is greater.
+priv fn compare_angles(o: Point, p: Point, q: Point) -> i64 fails { NonFinite, RelateError } {
+    let a = quadrant(o, p)?
+    let b = quadrant(o, q)?
+    if a != b { return if a > b { 1 } else { -1 } }
+    orientation(o, q, p)?
+}
+
+/// 1 if `o p` is between the two directions, -1 if not, 0 if it is equal to one of them.
+priv fn between(o: Point, p: Point, lo: Point, hi: Point) -> i64 fails { NonFinite, RelateError } {
+    let a = compare_angles(o, p, lo)?
+    if a == 0 { return 0 }
+    let b = compare_angles(o, p, hi)?
+    if b == 0 { return 0 }
+    if a > 0 && b < 0 { 1 } else { -1 }
+}
+
+/// Whether two sections of areas cross at their point.
+priv fn do_cross(a: Section, b: Section) -> bool fails { NonFinite, RelateError } {
+    let o = a.at
+    let .Some(a0) = a.before else { fail .Degenerate }
+    let .Some(a1) = a.after else { fail .Degenerate }
+    let .Some(b0) = b.before else { fail .Degenerate }
+    let .Some(b1) = b.after else { fail .Degenerate }
+    let is_swapped = compare_angles(o, a0, a1)? > 0
+    let lo = if is_swapped { a1 } else { a0 }
+    let hi = if is_swapped { a0 } else { a1 }
+    let x = between(o, b0, lo, hi)?
+    if x == 0 { return false }
+    let y = between(o, b1, lo, hi)?
+    y != 0 && x != y
+}
+
+@derive(Copy)
+priv struct Added { priv index: u64, priv is_new: bool }
+
+/// Adds one edge, or merges it with the edge in the same direction. `is_forward` is for an area: the edge leaves the node
+/// along the ring, so the interior is on its right. `.None` if there is no edge.
+priv fn add_edge(mut t: Star, side: u64, end: Option<Point>, is_area: bool, is_forward: bool) -> Option<Added>
+fails { NonFinite, RelateError } {
+    let .Some(to) = end else { return .None }
+    if same(t.at, to) { return .None }
+    let on: Location = if is_area { .Boundary } else { .Interior }
+    let left: Location = if is_area && !is_forward { .Interior } else { .Exterior }
+    let right: Location = if is_area && is_forward { .Interior } else { .Exterior }
+    let dim: i64 = if is_area { 2 } else { 1 }
+    let l = 3 * side
+    let index = t.directions.len()
+    for i in 0..t.directions.len() {
+        let c = compare_angles(t.at, t.directions[i].to, to)?
+        if c == 1 {
+            index = i
+            break
+        }
+        if c != 0 { continue }
+        if t.directions[i].dims[side] is .None {
+            t.directions[i].dims[side] = .Some(dim)
+            t.directions[i].locations[l] = .Some(left)
+            t.directions[i].locations[l + 1] = .Some(on)
+            t.directions[i].locations[l + 2] = .Some(right)
+        } else {
+            if is_area && t.directions[i].dims[side] == .Some(1) {
+                t.directions[i].dims[side] = .Some(2)
+                t.directions[i].locations[l + 1] = .Some(.Boundary)
+            }
+            if t.directions[i].locations[l] != .Some(.Interior) { t.directions[i].locations[l] = .Some(left) }
+            if t.directions[i].locations[l + 2] != .Some(.Interior) { t.directions[i].locations[l + 2] = .Some(right) }
+        }
+        return .Some(Added { index: i, is_new: false })
+    }
+    let d = Direction { to, locations: [.None, .None, .None, .None, .None, .None], dims: [.None, .None] }
+    d.dims[side] = .Some(dim)
+    d.locations[l] = .Some(left)
+    d.locations[l + 1] = .Some(on)
+    d.locations[l + 2] = .Some(right)
+    t.directions.insert(index, move d) catch { _ => { fail .Degenerate } }
+    .Some(Added { index, is_new: true })
+}
+
+priv fn put_inside(mut t: Star, i: u64, side: u64) {
+    for c in 3 * side..3 * side + 3 { t.directions[i].locations[c] = .Some(.Interior) }
+}
+
+/// Adds the two edges of a section. The edges between them lie inside the area.
+priv fn add_section(mut t: Star, side: u64, is_area: bool, before: Option<Point>, after: Option<Point>)
+fails { NonFinite, RelateError } {
+    let first = add_edge(mut t, side, before, is_area, false)?
+    let second = add_edge(mut t, side, after, is_area, true)?
+    if !is_area { return }
+    let .Some(from) = first else { fail .Degenerate }
+    let .Some(to) = second else { fail .Degenerate }
+    let a = from.index
+    let b = to.index
+    if to.is_new && b <= a { a += 1 }
+    let n = t.directions.len()
+    let i = (a + 1) % n
+    while i != b {
+        put_inside(mut t, i, side)
+        i = (i + 1) % n
+    }
+    if t.directions[(a + n - 1) % n].locations[3 * side] == .Some(.Interior) { put_inside(mut t, a, side) }
+    if t.directions[(b + 1) % n].locations[3 * side + 2] == .Some(.Interior) { put_inside(mut t, b, side) }
+}
+
+/// Adds the sections of one polygon. Rings that meet at the node are joined, so that each added section encloses a part of
+/// the interior.
+priv fn add_polygon(mut t: Star, sections: [Section]) fails { NonFinite, RelateError } {
+    let order = [i for i in 0..sections.len()]
+    // On invalid input two corners can have the same angle, and then the order matters.
+    gnu_sort(mut order) { a, b =>
+        let p = sections[a].before
+        let q = sections[b].before
+        let .Some(to) = p else { fail .Degenerate }
+        let .Some(other) = q else { fail .Degenerate }
+        compare_angles(sections[a].at, to, other)? < 0
+    }?
+    let m: u64 = 1
+    for i in 1..order.len() {
+        if compare_sections(sections[order[m - 1]], sections[order[i]]) != .Equal {
+            order[m] = order[i]
+            m += 1
+        }
+    }
+    order.truncate(m)
+    let side = sections[0].side
+    if m == 1 { return add_section(mut t, side, true, sections[order[0]].before, sections[order[0]].after)? }
+    let shell: u64 = 0
+    while shell < m && sections[order[shell]].ring != 0 { shell += 1 }
+    if shell == m {
+        // Only holes: the interior is between each hole and the next one.
+        for i in 0..m {
+            add_section(mut t, side, true, sections[order[i]].before, sections[order[(i + 1) % m]].after)?
+        }
+        return
+    }
+    let i = shell
+    while true {
+        let from = order[i]
+        let last = from
+        i = (i + 1) % m
+        while sections[order[i]].ring != 0 {
+            add_section(mut t, side, true, sections[last].before, sections[order[i]].after)?
+            last = order[i]
+            i = (i + 1) % m
+        }
+        add_section(mut t, side, true, sections[last].before, sections[from].after)?
+        if i == shell { break }
+    }
+}
+
+/// All edges around a node, from its sections in the order of [[compare_sections]].
+priv fn star_of(sections: [Section]) -> Star fails { NonFinite, RelateError } {
+    let t = Star { at: sections[0].at, directions: [] }
+    let i: u64 = 0
+    while i < sections.len() {
+        let k = i + 1
+        if sections[i].is_area {
+            while k < sections.len() && sections[k].side == sections[i].side && sections[k].elem == sections[i].elem {
+                k += 1
+            }
+        }
+        if k - i > 1 {
+            add_polygon(mut t, sections[i..k])?
+        } else {
+            add_section(mut t, sections[i].side, sections[i].is_area, sections[i].before, sections[i].after)?
+        }
+        i = k
+    }
+    t
+}
+
+/// Fills the locations that are still unknown for one geometry. `is_inside`: the node lies in the interior of its area.
+priv fn fill_star(mut t: Star, side: u64, is_inside: bool) fails { RelateError } {
+    let n = t.directions.len()
+    if is_inside {
+        for i in 0..n { put_inside(mut t, i, side) }
+        return
+    }
+    let first: u64 = 0
+    while first < n && t.directions[first].dims[side] is .None { first += 1 }
+    if first == n { fail .Degenerate }
+    let current = t.directions[first].locations[3 * side]
+    for k in 1..n {
+        let i = (first + k) % n
+        for c in 3 * side..3 * side + 3 {
+            if t.directions[i].locations[c] is .None { t.directions[i].locations[c] = current }
+        }
+        current = t.directions[i].locations[3 * side]
+    }
+}

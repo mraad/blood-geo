@@ -10,3 +10,6 @@ Nothing here was reported to the Blood project.
 - **A failed build leaves the old program in place.** Check the exit code before you time or test it.
 - **Linking Homebrew's GEOS warns** that the library was built for a newer macOS. It has no effect here.
 - `std.f64.min` is not the `std::min` of C++ for a NaN. `robust.blood` has its own `least` and `greatest`.
+- **`at += 16 * next(b, mut at)?` loses the change that `next` makes to `at`.** The old value is read before the call. No diagnostic warns
+  about it. Put the call on a line of its own.
+- **`try` wraps one error type only.** A public function with two types in `fails` is awkward to call, so `geo` has one: `RelateError`.

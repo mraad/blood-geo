@@ -1,0 +1,51 @@
+/// "Intersects" with a rectangle that is parallel to the axes. The C API of GEOS has this separate path (RectangleIntersects
+/// in JTS, LICENSE-JTS.txt). It can give another result than the engine where the arithmetic underflows or the input isn't
+/// valid, so it is needed for equal results. Ported from `zenc-geo/relate/rectangle.zc`.
+namespace geo
+
+priv fn is_rectangle(g: Geom) -> bool {
+    if g.elems[0].kind != .Polygon || g.elems[0].ring_count != 1 || g.rings[0].count != 5 { return false }
+    let b = g.elems[0].envelope
+    for i in 0..5 {
+        let x = g.xs[i]
+        let y = g.ys[i]
+        if !(x == b.x0 || x == b.x1) || !(y == b.y0 || y == b.y1) { return false }
+        // Each side must change one of x and y.
+        if i > 0 && (x != g.xs[i - 1]) == (y != g.ys[i - 1]) { return false }
+    }
+    true
+}
+
+/// Whether the rectangle `g` and the geometry `o` have a point in common.
+priv fn rectangle_meets(g: Geom, o: Geom) -> bool fails { NonFinite } {
+    let b = g.elems[0].envelope
+    if !rects_meet(b, o.elems[0].envelope) { return false }
+    // From the envelopes alone: the element is inside, or it goes from side to side.
+    for i in 0..o.elems.len() {
+        let e = o.elems[i].envelope
+        if o.elems[i].kind.is_container() || !rects_meet(b, e) { continue }
+        if (e.x0 >= b.x0 && e.x1 <= b.x1) || (e.y0 >= b.y0 && e.y1 <= b.y1) { return true }
+    }
+    // A corner is in a polygon.
+    for i in 0..o.elems.len() {
+        if o.elems[i].kind != .Polygon || !rects_meet(b, o.elems[i].envelope) { continue }
+        for k in 0..4 {
+            if locate_in_polygon(o, i, point_at(g, k))? != .Exterior { return true }
+        }
+    }
+    // An edge meets an edge.
+    for i in 0..o.elems.len() {
+        let kind = o.elems[i].kind
+        if kind == .Point || kind.is_container() || !rects_meet(b, o.elems[i].envelope) { continue }
+        let from = o.elems[i].first_ring
+        for r in o.rings[from..from + o.elems[i].ring_count] {
+            for k in 1..5 {
+                for j in r.first + 1..r.first + r.count {
+                    let m = meeting(point_at(g, k - 1), point_at(g, k), point_at(o, j - 1), point_at(o, j))?
+                    if !(m is .Apart) { return true }
+                }
+            }
+        }
+    }
+    false
+}

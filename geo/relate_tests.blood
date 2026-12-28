@@ -1,0 +1,110 @@
+/// Small known answers. `parity/run.sh` compares thousands of pairs with GEOS.
+namespace geo
+
+priv fn add(mut b: Builder, kind: Kind, rings: [Vec<f64>]) fails { Error } {
+    b.begin(kind)?
+    for xy in rings {
+        b.ring()?
+        for i in 0..xy.len() / 2 { b.vertex(xy[2 * i], xy[2 * i + 1])? }
+    }
+    b.end()?
+}
+
+priv fn shape(kind: Kind, rings: [Vec<f64>]) -> Geom fails { Error } {
+    let b = Builder.new()
+    add(mut b, kind, rings)?
+    Builder.finish(move b)?
+}
+
+priv fn box_ring(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<f64> { [x0, y0, x1, y0, x1, y1, x0, y1, x0, y0] }
+
+test "two squares with a common edge touch" {
+    let a = shape(.Polygon, [box_ring(0.0, 0.0, 2.0, 2.0)])?
+    let b = shape(.Polygon, [box_ring(2.0, 0.0, 4.0, 2.0)])?
+    assert a.relate(b)? == "FF2F11212"
+    assert a.touches(b)? && a.intersects(b)? && !a.overlaps(b)? && !a.disjoint(b)?
+    assert a.relates_as(b, "F***T****")? && !a.relates_as(b, "T********")?
+}
+
+test "a polygon in a hole is disjoint, and one that fills the hole touches" {
+    let ring = shape(.Polygon, [box_ring(0.0, 0.0, 9.0, 9.0), box_ring(3.0, 3.0, 6.0, 6.0)])?
+    let inside = shape(.Polygon, [box_ring(4.0, 4.0, 5.0, 5.0)])?
+    let fills = shape(.Polygon, [box_ring(3.0, 3.0, 6.0, 6.0)])?
+    assert ring.disjoint(inside)? && !ring.contains(inside)?
+    assert ring.touches(fills)?
+}
+
+test "a line through a square crosses it, and one on its edge doesn't" {
+    let square = shape(.Polygon, [box_ring(0.0, 0.0, 4.0, 4.0)])?
+    let through = shape(.Line, [[-1.0, 1.0, 5.0, 2.0]])?
+    let along = shape(.Line, [[0.0, 0.0, 2.0, 0.0]])?
+    assert through.crosses(square)? && !along.crosses(square)?
+    assert square.covers(along)? && !square.contains(along)? && along.covered_by(square)?
+}
+
+test "an end shared by two lines isn't in their boundary, but one shared by three is" {
+    let at = shape(.Point, [[1.0, 1.0]])?
+    let lines = Builder.new()
+    lines.begin(.MultiLine)?
+    add(mut lines, .Line, [[0.0, 0.0, 1.0, 1.0]])?
+    add(mut lines, .Line, [[1.0, 1.0, 2.0, 0.0]])?
+    let three = Builder.new()
+    three.begin(.MultiLine)?
+    for far in [0.0f64, 2.0, 5.0] { add(mut three, .Line, [[far, 0.0, 1.0, 1.0]])? }
+    lines.end()?
+    three.end()?
+    assert Builder.finish(move lines)?.contains(at)?
+    assert Builder.finish(move three)?.touches(at)?
+}
+
+test "the same ring from another start is equal, and a bow tie has an answer" {
+    let a = shape(.Polygon, [box_ring(0.0, 0.0, 2.0, 2.0)])?
+    let b = shape(.Polygon, [[2.0, 2.0, 2.0, 0.0, 0.0, 0.0, 0.0, 2.0, 2.0, 2.0]])?
+    let tie = shape(.Polygon, [[0.0, 0.0, 2.0, 2.0, 2.0, 0.0, 0.0, 2.0, 0.0, 0.0]])?
+    assert a.equals(b)? && a.within(b)? && a.contains(b)?
+    assert a.intersects(tie)?
+}
+
+test "what GEOS can't answer is an error" {
+    let square = shape(.Polygon, [box_ring(0.0, 0.0, 2.0, 2.0)])?
+    let far = shape(.Line, [[1.0, 1.0, std.f64.INFINITY, 1.0]])?
+    let both = Builder.new()
+    both.begin(.Collection)?
+    add(mut both, .Line, [])?
+    add(mut both, .Point, [[1.0, 1.0]])?
+    both.end()?
+    let mixed = Builder.finish(move both)?
+    let empty = shape(.Point, [])?
+    assert (try empty.relate(mixed)) is .Err(geo.RelateError.EmptyMember)
+    assert (try square.relates_as(square, "T*F**F**X")) is .Err(geo.RelateError.BadPattern)
+    assert (try square.relates_as(square, "T*F")) is .Err(geo.RelateError.BadPattern)
+    assert (try square.relate(far)) is .Err(geo.RelateError.NonFinite)
+}
+
+test "a NaN in a hole of 4 points with a repeated one is an error, as in GEOS" {
+    let nan = std.f64.NAN
+    let line = shape(.Line, [[0.0, 0.0, 3.0, 2.5]])?
+    let holed = shape(.Polygon, [[2.0, 2.5, 0.5, 1.5, 2.0, 2.5], [0.5, 1.5, 0.5, 1.5, nan, 1.0, 0.5, 1.5]])?
+    assert (try line.relate(holed)) is .Err(geo.RelateError.NonFinite)
+}
+
+// From a C++ program with g++ 16: std::sort of 0 to n - 1, compared by the remainder of 3, or with everything equal.
+test "the sort leaves equal items in the order of libstdc++" {
+    let small = [i for i in 0u64..18]
+    gnu_sort(mut small) { a, b => a % 3 < b % 3 }
+    assert small == [0, 3, 15, 6, 12, 9, 1, 16, 13, 10, 7, 4, 8, 11, 5, 14, 2, 17]
+    let thirds = [i for i in 0u64..60]
+    gnu_sort(mut thirds) { a, b => a % 3 < b % 3 }
+    assert thirds == [
+        15, 30, 33, 27, 36, 24, 39, 21, 42, 18, 45, 48, 54, 0, 3, 57, 6, 12, 9, 51,
+        52, 40, 43, 37, 55, 1, 34, 46, 58, 31, 49, 7, 13, 16, 10, 19, 22, 25, 4, 28,
+        56, 5, 59, 53, 8, 2, 50, 11, 29, 47, 14, 44, 17, 41, 20, 38, 23, 35, 26, 32,
+    ]
+    let same_all = [i for i in 0u64..60]
+    gnu_sort(mut same_all) { _, _ => false }
+    assert same_all == [
+        45, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 30, 46, 47, 48, 49,
+        50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 15, 1, 2, 3, 4, 5, 6, 7, 8, 9,
+        10, 11, 12, 13, 14, 0, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
+    ]
+}

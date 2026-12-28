@@ -1,5 +1,5 @@
 /// `parity < records > answers`: reads WKB records, and writes what `geo.Geom` makes of them.
-/// `parity/wkb.c` describes both formats.
+/// `parity/wkb.c` describes both formats. With the argument `run`, it does the work of `relate.blood`.
 namespace parity
 
 @derive(Copy, Show)
@@ -75,30 +75,38 @@ priv fn describe(g: geo.Geom) -> Vec<u64> {
     out
 }
 
-pub fn main() fails { std.sys.IoError, BadInput } {
-    provide { std.sys.SystemStdio } {
-        let input = std.sys.Stdio.read_all_bytes(std.u64.MAX)?
-        let b = input.view_of()
-        let out = std.bytes.Bytes.new()
-        let at: u64 = 0
-        while at < b.len() {
-            if b.len() - at < 4 { fail BadInput { at } }
-            let len = std.bytes.load_u32_le(b, at).to_u64()
-            at += 4
-            if b.len() - at < len { fail BadInput { at } }
-            match try geo.Geom.from_wkb(b[at..at + len]) {
-                .Ok(g) => {
-                    let words = describe(g)
-                    out.push_u64_le(0)
-                    out.push_u64_le(words.len())
-                    for w in words { out.push_u64_le(w) }
-                }
-                .Err(e) => {
-                    out.push_u64_le(code(e))
-                    out.push_u64_le(0)
-                }
+priv fn read_all(b: [u8], mut out: std.bytes.Bytes) fails { BadInput } {
+    let at: u64 = 0
+    while at < b.len() {
+        if b.len() - at < 4 { fail BadInput { at } }
+        let len = std.bytes.load_u32_le(b, at).to_u64()
+        at += 4
+        if b.len() - at < len { fail BadInput { at } }
+        match try geo.Geom.from_wkb(b[at..at + len]) {
+            .Ok(g) => {
+                let words = describe(g)
+                out.push_u64_le(0)
+                out.push_u64_le(words.len())
+                for w in words { out.push_u64_le(w) }
             }
-            at += len
+            .Err(e) => {
+                out.push_u64_le(code(e))
+                out.push_u64_le(0)
+            }
+        }
+        at += len
+    }
+}
+
+pub fn main() fails { std.sys.IoError, BadInput } {
+    provide { std.sys.SystemStdio, std.sys.SystemEnv } {
+        let args = std.os.args()
+        let input = std.sys.Stdio.read_all_bytes(std.u64.MAX)?
+        let out = std.bytes.Bytes.new()
+        if args.len() == 1 && args[0] == "run" {
+            relate_all(input.view_of(), mut out)?
+        } else {
+            read_all(input.view_of(), mut out)?
         }
         std.sys.Stdio.write_out(out.view_of())?
     }

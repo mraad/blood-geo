@@ -1,0 +1,154 @@
+/// `parity run < cases > results`: asks `geo` every question about each pair. `../rattle-geo/parity/oracle.c` describes both
+/// formats and has the answers of GEOS.
+namespace parity
+
+priv const ERROR: u32 = 2
+priv const MATRIX: u32 = 16
+
+/// The patterns of `oracle.c`. The last three are short, have a bad symbol, and have lower-case symbols.
+priv const PATTERNS: [str; 10] = [
+    "T*F**F***",
+    "FF*FF****",
+    "T********",
+    "0********",
+    "212101212",
+    "T*T***T**",
+    "F***T****",
+    "T*F",
+    "T*F**F**X",
+    "t*f**f***",
+]
+
+priv fn next_word(b: [u8], mut at: u64) -> u64 fails { BadInput } {
+    if b.len() - at < 8 { fail BadInput { at } }
+    let w = std.bytes.load_u64_le(b, at)
+    at += 8
+    w
+}
+
+priv fn kind_from(code: u64) -> Option<geo.Kind> {
+    match code {
+        0 => .Some(.Point),
+        1 => .Some(.Line),
+        2 => .Some(.LinearRing),
+        3 => .Some(.Polygon),
+        4 => .Some(.MultiPoint),
+        5 => .Some(.MultiLine),
+        6 => .Some(.MultiPolygon),
+        7 => .Some(.Collection),
+        _ => .None,
+    }
+}
+
+/// Checks one geometry of a case, and moves `at` past it.
+priv fn skip(b: [u8], mut at: u64) fails { BadInput } {
+    let code = next_word(b, mut at)?
+    if kind_from(code) is .None { fail BadInput { at } }
+    let count = next_word(b, mut at)?
+    for _ in 0..count {
+        if code > 3 {
+            skip(b, mut at)?
+        } else {
+            // On a line of its own: `at += 16 * next_word(b, mut at)?` reads the old `at`.
+            let n = next_word(b, mut at)?
+            if (b.len() - at) / 16 < n { fail BadInput { at } }
+            at += 16 * n
+        }
+    }
+}
+
+priv fn take_word(b: [u8], mut at: u64) -> u64 {
+    at += 8
+    std.bytes.load_u64_le(b, at - 8)
+}
+
+/// Builds the geometry at `at`, which [[skip]] has checked.
+priv fn build(b: [u8], mut at: u64, mut to: geo.Builder) fails { geo.Error } {
+    let .Some(kind) = kind_from(take_word(b, mut at)) else { fail .NotSupported }
+    let count = take_word(b, mut at)
+    to.begin(kind)?
+    for _ in 0..count {
+        if kind.is_container() {
+            build(b, mut at, mut to)?
+            continue
+        }
+        to.ring()?
+        let n = take_word(b, mut at)
+        for _ in 0..n {
+            let x = std.f64.from_bits(take_word(b, mut at))
+            let y = std.f64.from_bits(take_word(b, mut at))
+            to.vertex(x, y)?
+        }
+    }
+    to.end()?
+}
+
+priv fn geometry_at(b: [u8], from: u64) -> geo.Geom fails { geo.Error } {
+    let at = from
+    let to = geo.Builder.new()
+    build(b, mut at, mut to)?
+    geo.Builder.finish(move to)?
+}
+
+priv fn ask(a: geo.Geom, b: geo.Geom, k: u64) -> bool fails { geo.RelateError } {
+    match k {
+        0 => a.intersects(b)?,
+        1 => a.disjoint(b)?,
+        2 => a.equals(b)?,
+        3 => a.touches(b)?,
+        4 => a.crosses(b)?,
+        5 => a.within(b)?,
+        6 => a.contains(b)?,
+        7 => a.overlaps(b)?,
+        8 => a.covers(b)?,
+        9 => a.covered_by(b)?,
+        _ => a.relates_as(b, PATTERNS[k - 11])?,
+    }
+}
+
+priv fn matrix_code(m: str) -> u32 {
+    let code: u32 = 0
+    for i in 0..m.len() {
+        let c = m.byte(i)
+        code = 4 * code + (if c == 'F' { 0 } else { c.to_u32() - 47 })
+    }
+    MATRIX + code
+}
+
+priv fn answer(a: geo.Geom, b: geo.Geom, k: u64) -> u32 {
+    if k == 10 {
+        return match try a.relate(b) {
+            .Ok(m) => matrix_code(m),
+            .Err(_) => ERROR,
+        }
+    }
+    match try ask(a, b, k) {
+        .Ok(is_true) => if is_true { 1 } else { 0 },
+        .Err(_) => ERROR,
+    }
+}
+
+/// 21 answers for (A, B), and then 21 for (B, A), for each case.
+priv fn relate_all(b: [u8], mut out: std.bytes.Bytes) fails { BadInput } {
+    let at: u64 = 0
+    while at < b.len() {
+        let _ = next_word(b, mut at)?
+        let from = at
+        skip(b, mut at)?
+        let middle = at
+        skip(b, mut at)?
+        // GEOS refuses the same geometries.
+        let first = try geometry_at(b, from)
+        let second = try geometry_at(b, middle)
+        for is_turned in [false, true] {
+            for k in 0..21 {
+                let r = if first is .Ok(x) && second is .Ok(y) {
+                    if is_turned { answer(y, x, k) } else { answer(x, y, k) }
+                } else {
+                    ERROR
+                }
+                out.push_u32_le(r)
+            }
+        }
+    }
+}
