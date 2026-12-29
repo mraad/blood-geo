@@ -215,17 +215,18 @@ test "a join finds the pairs that a test of every pair finds" {
 }
 
 test "boxes finds what a test of every envelope finds" {
-    for count in [1u64, 9, 10, 11, 101, 2500] {
+    for count in [1u64, 9, 10, 11, 101, 1998, 1999, 2500, 70000] {
         let gs: Vec<Geom> = [shape(.Line, [])?]
         for i in 0..count {
-            // Negative and equal numbers, points and boxes, and some that are very far away or infinite.
+            // Negative and equal numbers, points and boxes, and some that are very far away, infinite, or NaN in y only.
             let far = if i % 97 == 5 { 1e300 } else if i % 97 == 6 { std.f64.INFINITY } else if i % 97 == 7 { -std.f64.INFINITY } else { 0.0 }
             let x = (i * 7919 % 211).to_f64() - 105.0 + far
             let y = (i * 104729 % 199).to_f64() / 3.0 - 33.0
             let size = (i % 4).to_f64()
-            gs.push(shape(.Line, [[x, y, x + size, y + size]])?)
+            gs.push(if i % 97 == 8 { shape(.Point, [[x, std.f64.NAN]])? } else { shape(.Line, [[x, y, x + size, y + size]])? })
         }
         let boxes = Boxes.of(gs)
+        let on_threads = provide { std.tasks.PoolTasks } { Boxes.par_of(gs) }
         let found: u64 = 0
         for k in 0..60u64 {
             let x = (k * 37 % 230).to_f64() - 115.0
@@ -234,9 +235,36 @@ test "boxes finds what a test of every envelope finds" {
             let g = if k == 0 { gs[0].clone() } else { shape(.Line, [[x, y, x + size, y + size]])? }
             let want = [i for i in 0..gs.len() if rects_meet(gs[i].elems[0].envelope, g.elems[0].envelope)]
             assert boxes.near(g) == want
+            assert on_threads.near(g) == want
             found += want.len()
         }
         assert count < 101 || found > 100
+    }
+}
+
+test "a join on threads finds the pairs that a test of every pair finds" {
+    // The first zone has more candidates than one task takes. The point with a NaN gives an error only if it is asked about.
+    let zones: Vec<Geom> = [shape(.Polygon, [[-5.0, -5.0, 90.0, -5.0, 40.0, 90.0, 10.0, 60.0, -5.0, -5.0]])?, shape(.Polygon, [])?]
+    for i in 0..40u64 {
+        let x = (i * 7 % 41).to_f64()
+        let y = (i * 5 % 37).to_f64()
+        zones.push(shape(.Polygon, [box_ring(x, y, x + 6.0, y + 4.5)])?)
+    }
+    let points: Vec<Geom> = [shape(.Point, [])?, shape(.Point, [[3.0, std.f64.NAN]])?]
+    for i in 0..9000u64 { points.push(shape(.Point, [[(i % 100).to_f64() / 2.0, (i / 100).to_f64() / 2.0]])?) }
+    provide { std.tasks.PoolTasks } {
+        for op in [Predicate.Intersects, .Contains, .Touches] {
+            let want: Vec<(u64, u64)> = []
+            for i in 0..zones.len() {
+                for j in 0..points.len() {
+                    if rects_meet(zones[i].elems[0].envelope, points[j].elems[0].envelope) && test_with(op, zones[i], points[j])? { want.push((i, j)) }
+                }
+            }
+            assert want.len() > 100
+            assert par_join(zones, points, op)? == want
+        }
+        let none: Vec<Geom> = []
+        assert par_join(none, points, .Intersects)?.is_empty() && par_join(zones, none, .Intersects)?.is_empty()
     }
 }
 

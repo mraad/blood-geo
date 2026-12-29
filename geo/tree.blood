@@ -123,31 +123,61 @@ priv fn move_by_byte(a: Vec<Coded>, mut to: Vec<Coded>, from: u64, end: u64, d: 
     }
 }
 
-/// A tree for searches only: the order of the leaves isn't that of GEOS, so nothing may depend on it. The leaves are sorted by x, and
-/// each slice of them by y, up and down in turns, so that the last leaves of a slice are near the first ones of the next.
-priv fn search_tree(envelopes: Vec<Rect>) -> Tree {
-    let n = envelopes.len()
-    // For a short list, the counts of the radix sort take longer than a plain sort.
-    if n < 2000 { return tree_over(envelopes, true) }
+/// An envelope with a NaN meets nothing. [[joined]] would keep a NaN in y only, and hide the nodes beside it.
+priv fn searchable(r: Rect) -> Rect { if r.x0.is_nan() || r.y0.is_nan() || r.y1.is_nan() { Rect.empty() } else { r } }
+
+/// The leaves of the geometries from `p * LEAF_PART` on, by x.
+priv struct SortedPart { priv codes: Vec<u64>, priv leaves: Vec<TreeNode> }
+
+priv const LEAF_PART: u64 = 65536
+
+priv fn sorted_part(gs: [Geom], p: u64) -> SortedPart {
+    let from = p * LEAF_PART
+    let n = std.num.min(LEAF_PART, gs.len() - from)
+    let envelopes: Vec<Rect> = Vec.with_capacity(n)
     let order: Vec<Coded> = Vec.with_capacity(n)
-    for i in 0..n { order.push(Coded { code: code_of(envelopes[i].x0 + envelopes[i].x1), item: i }) }
+    for i in 0..n {
+        let r = searchable(gs[from + i].elems[0].envelope)
+        envelopes.push(r)
+        order.push(Coded { code: code_of(r.x0 + r.x1), item: i })
+    }
     let other: Vec<Coded> = Vec.filled(n, Coded { code: 0, item: 0 })
     radix_sort(mut order, mut other, 0, n)
-    let size = NODE_SIZE * (n.to_f64() / NODE_SIZE.to_f64()).sqrt().ceil().to_u64()
-    let nodes: Vec<TreeNode> = Vec.with_capacity(n + n / 4 + 4)
-    let from: u64 = 0
-    let is_up = true
-    while from < n {
-        let end = std.num.min(from + size, n)
-        for i in from..end {
-            let r = envelopes[order[i].item]
-            let code = code_of(r.y0 + r.y1)
-            order[i].code = if is_up { code } else { 0xffff_ffff_ffff_ffff - code }
+    SortedPart { codes: [c.code for c in order], leaves: [leaf(envelopes[c.item], from + c.item) for c in order] }
+}
+
+/// The limits in x between slices of about equal size. As in an STR tree, there are as many slices as leaves in one of them.
+priv fn slice_limits(parts: [SortedPart], n: u64) -> Vec<u64> {
+    let sample: Vec<u64> = []
+    for part in parts {
+        let k: u64 = 0
+        while k < part.codes.len() {
+            sample.push(part.codes[k])
+            k += 128
         }
-        radix_sort(mut order, mut other, from, end)
-        for i in from..end { nodes.push(leaf(envelopes[order[i].item], order[i].item)) }
-        is_up = !is_up
-        from = end
     }
+    sample.sort()
+    let slices = (n.to_f64() / NODE_SIZE.to_f64()).sqrt().ceil().to_u64()
+    [sample[i * sample.len() / slices] for i in 1..slices]
+}
+
+/// The tree of slice `s`: the leaves of all parts between two limits, by y.
+priv fn slice_tree(parts: [SortedPart], limits: [u64], s: u64) -> Tree {
+    let leaves: Vec<TreeNode> = []
+    let order: Vec<Coded> = []
+    for part in parts {
+        let from = if s == 0 { 0 } else { std.slice.partition_point(part.codes) { c => c < limits[s - 1] } }
+        let end = if s == limits.len() { part.codes.len() } else { std.slice.partition_point(part.codes) { c => c < limits[s] } }
+        for i in from..end {
+            let node = part.leaves[i]
+            order.push(Coded { code: code_of(node.envelope.y0 + node.envelope.y1), item: leaves.len() })
+            leaves.push(node)
+        }
+    }
+    let n = leaves.len()
+    let other: Vec<Coded> = Vec.filled(n, Coded { code: 0, item: 0 })
+    radix_sort(mut order, mut other, 0, n)
+    let nodes: Vec<TreeNode> = Vec.with_capacity(n + n / 4 + 4)
+    for c in order { nodes.push(leaves[c.item]) }
     packed(move nodes, false)
 }

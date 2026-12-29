@@ -2,17 +2,55 @@
 namespace geo
 
 /// A tree over the envelopes of a list of geometries. It doesn't change, so tasks can share it.
-pub struct Boxes { priv tree: Tree }
+pub struct Boxes {
+    /// Over the slices, or over the geometries if there are no slices.
+    priv tree: Tree,
+    /// For a long list: trees over the geometries, from the smallest x to the largest.
+    priv slices: Vec<Tree>,
+}
 
-pub fn Boxes.of(gs: [Geom]) -> Boxes { Boxes { tree: search_tree([g.elems[0].envelope for g in gs]) } }
+/// For a shorter list, the counts of the radix sort take longer than a plain sort.
+priv const SLICED: u64 = 2000
+
+pub fn Boxes.of(gs: [Geom]) -> Boxes {
+    if gs.len() < SLICED { return plain_boxes(gs) }
+    let parts = [sorted_part(gs, p) for p in 0..parts_of(gs.len(), LEAF_PART)]
+    let limits = slice_limits(parts, gs.len())
+    boxes_over([slice_tree(parts, limits, s) for s in 0..limits.len() + 1])
+}
+
+/// [[Boxes.of]] on threads, with the same result.
+pub fn Boxes.par_of(gs: [Geom]) -> Boxes needs { std.tasks.Tasks } {
+    if gs.len() < SLICED { return plain_boxes(gs) }
+    let parts = std.tasks.par_map_dynamic([p for p in 0..parts_of(gs.len(), LEAF_PART)], 1) { p => sorted_part(gs, p) }
+    let limits = slice_limits(parts, gs.len())
+    boxes_over(std.tasks.par_map_dynamic([s for s in 0..limits.len() + 1], 1) { s => slice_tree(parts, limits, s) })
+}
+
+priv fn parts_of(n: u64, size: u64) -> u64 { (n + size - 1) / size }
+
+priv fn plain_boxes(gs: [Geom]) -> Boxes {
+    Boxes { tree: tree_over([searchable(g.elems[0].envelope) for g in gs], true), slices: [] }
+}
+
+priv fn boxes_over(move slices: Vec<Tree>) -> Boxes {
+    let tree = tree_over([if t.nodes.is_empty() { Rect.empty() } else { t.nodes[t.nodes.len() - 1].envelope } for t in slices], true)
+    Boxes { tree, slices }
+}
 
 /// The indexes of the geometries whose envelope meets that of `g`, in rising order. All others are disjoint from `g`, and so is
 /// an empty geometry.
 pub fn Boxes.near(b: Boxes, g: Geom) -> Vec<u64> {
-    let out: Vec<u64> = []
-    if !b.tree.nodes.is_empty() { find_boxes(b.tree, b.tree.nodes.len() - 1, g.elems[0].envelope, mut out) }
-    out.sort()
-    out
+    let r = g.elems[0].envelope
+    let found: Vec<u64> = []
+    if !b.tree.nodes.is_empty() { find_boxes(b.tree, b.tree.nodes.len() - 1, r, mut found) }
+    if !b.slices.is_empty() {
+        let slices = found
+        found = []
+        for s in slices { find_boxes(b.slices[s], b.slices[s].nodes.len() - 1, r, mut found) }
+    }
+    found.sort()
+    found
 }
 
 priv fn find_boxes(t: Tree, n: u64, r: Rect, mut out: Vec<u64>) {
@@ -34,5 +72,73 @@ pub fn join(a: [Geom], b: [Geom], is_match: (u64, u64) -> bool fails E) -> Vec<(
     for j in 0..b.len() {
         for i in boxes.near(b[j]) { if is_match(i, j)? { out.push((i, j)) } }
     }
+    out
+}
+
+/// Candidates for one task. A geometry with more is divided.
+priv const JOIN_PART: u64 = 4096
+
+/// What one geometry of `a` gives: the matches in `b`, or, if there are many candidates, these for a second step.
+priv enum Joined { Matches(Vec<u64>), Many(Prepared, Vec<u64>) }
+
+@derive(Copy)
+priv struct ManyPart { priv i: u64, priv from: u64 }
+
+/// The pairs `(i, j)` for which `op` is true for `a[i]` and `b[j]`, by `i` and then by `j`, on threads. `op` is one of the ten named questions, not `.Relate`
+/// or `.Pattern`. As in [[join]], pairs with
+/// envelopes that don't meet are never in the result, so `.Disjoint` has no use here, and `.Equals` doesn't give pairs of empty
+/// geometries. Each geometry of `a` is prepared, so `a` is best the list with the larger ones.
+pub fn par_join(a: [Geom], b: [Geom], op: Predicate) -> Vec<(u64, u64)>
+needs { std.tasks.Tasks }
+fails { RelateError }
+requires op != .Relate && op != .Pattern {
+    let boxes = Boxes.par_of(b)
+    let firsts = std.tasks.par_map_dynamic(a, 8) { g => try join_one(boxes, g, b, op) }
+    let parts: Vec<ManyPart> = []
+    let joined: Vec<Joined> = []
+    for r in move firsts {
+        let one = r?
+        match one {
+            .Many(_, near) => { for k in 0..parts_of(near.len(), JOIN_PART) { parts.push(ManyPart { i: joined.len(), from: k * JOIN_PART }) } }
+            _ => {}
+        }
+        joined.push(move one)
+    }
+    let seconds = std.tasks.par_map_dynamic(parts, 1) { p =>
+        match joined[p.i] {
+            .Many(g, near) => try matches_of(g, near[p.from..std.num.min(p.from + JOIN_PART, near.len())], b, op),
+            .Matches(_) => std.Result.Ok([]),
+        }
+    }
+    let out: Vec<(u64, u64)> = []
+    let k: u64 = 0
+    for i in 0..joined.len() {
+        match joined[i] {
+            .Matches(js) => { for j in js { out.push((i, j)) } }
+            .Many(_, _) => {
+                while k < parts.len() && parts[k].i == i {
+                    match seconds[k] {
+                        .Ok(js) => { for j in js { out.push((i, j)) } }
+                        .Err(e) => { fail e }
+                    }
+                    k += 1
+                }
+            }
+        }
+    }
+    out
+}
+
+priv fn join_one(boxes: Boxes, g: Geom, b: [Geom], op: Predicate) -> Joined fails { RelateError } {
+    let near = boxes.near(g)
+    if near.is_empty() { return .Matches([]) }
+    let prepared = g.clone().prepare()
+    if near.len() > JOIN_PART { return .Many(prepared, near) }
+    .Matches(matches_of(prepared, near, b, op)?)
+}
+
+priv fn matches_of(g: Prepared, near: [u64], b: [Geom], op: Predicate) -> Vec<u64> fails { RelateError } {
+    let out: Vec<u64> = []
+    for j in near { if test_prepared(op, g, b[j])? { out.push(j) } }
     out
 }

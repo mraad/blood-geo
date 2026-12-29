@@ -92,17 +92,16 @@ let pairs = geo.join(plots, trees) { i, j => plots[i].contains(trees[j])? }?
 `i` is an index in `plots` and `j` one in `trees`. The question can use a list of prepared geometries, or any other test, but it must be false for
 geometries whose envelopes don't meet. So don't ask for `disjoint`, or for `equals` of empty geometries.
 
-To divide a join over threads, make the tree once and ask it in each task:
+`geo.par_join` does this on threads, for one of the ten named questions:
 
 ```blood
-let boxes = geo.Boxes.of(plots)
-let near = std.tasks.par_map_dynamic(trees, 256) { t => boxes.near(t) }
+let pairs = geo.par_join(plots, trees, .Contains)?
 ```
 
-`near` gives the plots whose envelope meets that of `t`. Then ask the question for each of them.
+It prepares each geometry of the first list, so put the larger ones there. The pairs come in the order of the first list, and are the same for each number of
+threads. For a question of your own, make the tree with `geo.Boxes.par_of`, and ask `boxes.near(g)` in each task.
 
-For many more points than polygons, turn it around: make the tree over the points, and prepare one polygon at a time.
-[`examples/pip`](../examples/pip/main.blood) does this for two files:
+[`examples/pip`](../examples/pip/main.blood) finds the polygon of each point for two files:
 
 ```sh
 examples/run.sh                                        # also builds target/pip

@@ -1,7 +1,7 @@
 /// `pip DIR RESULT`: finds the zone of each point, on `BLOOD_THREADS` threads. DIR has `zones.csv` (id,name,wkb) and `points.csv`
 /// (id,label,wkb), with a header and WKB as hexadecimal text. `examples/pip/export.sh` of zenc-geo makes them from GeoParquet.
 /// RESULT gets `point,zones,zone`: the number of zones, more than 1 on a common edge, and the first one.
-/// The method is that of `examples/pip/pip.zc` in zenc-geo: an index of the points, and one prepared zone at a time.
+/// `geo.par_join` does the work: it makes an index of the points, and prepares each zone.
 namespace pip
 
 @derive(Copy, Show)
@@ -64,32 +64,11 @@ priv fn read_table(b: [u8]) -> Table fails { BadRow } {
 /// The zones of all points. Intersects includes the boundary of a zone, and contains doesn't.
 priv fn find_zones(zones: [geo.Geom], points: [geo.Geom]) -> Vec<Found> needs { std.tasks.Tasks } fails { geo.RelateError } {
     let found: Vec<Found> = Vec.filled(points.len(), Found { first: 0, count: 0 })
-    let boxes = geo.Boxes.of(points)
-    for z in 0..zones.len() {
-        let near = boxes.near(zones[z])
-        if near.is_empty() { continue }
-        let zone = geo.Geom.prepare(zones[z].clone())
-        // For fewer points, the start of the threads takes longer than the work.
-        if near.len() < 1000 {
-            for i in near { if zone.intersects(points[i])? { add_zone(mut found, i, z) } }
-            continue
-        }
-        let answers = std.tasks.par_map_dynamic(near, 256) { i => try zone.intersects(points[i]) }
-        for k in 0..near.len() {
-            match answers[k] {
-                .Ok(is_inside) => { if is_inside { add_zone(mut found, near[k], z) } }
-                .Err(e) => { fail e }
-            }
-        }
+    for (z, i) in geo.par_join(zones, points, .Intersects)? {
+        if found[i].count == 0 { found[i].first = z }
+        found[i].count += 1
     }
     found
-}
-
-priv fn add_zone(mut found: Vec<Found>, i: u64, z: u64) {
-    let f = found[i]
-    if f.count == 0 { f.first = z }
-    f.count += 1
-    found[i] = f
 }
 
 pub fn main() -> u8 fails { std.sys.IoError, geo.RelateError } {

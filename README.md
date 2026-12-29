@@ -28,7 +28,7 @@ let is_match = road.relates_as(parcel, "T*T***T**")?
 | Get the full DE-9IM matrix, or compare it with a pattern | `relate`, `relates_as` |
 | Ask many questions about one shape, also from many threads | `geo.Geom.prepare` |
 | Find the points in a shape, without a geometry for each point | `contains_point(x, y)` on a prepared shape |
-| Find the pairs of two lists that fit a question | `geo.join` |
+| Find the pairs of two lists that fit a question | `geo.join`, or `geo.par_join` on threads |
 | Check the range of the coordinates, or the OGC rules | `fits`, `is_valid` |
 | Make a valid shape from an invalid one. No other call does this | `repair` |
 

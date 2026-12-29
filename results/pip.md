@@ -55,10 +55,33 @@ took 5.9 ms. The predicates have the same speed: 0.995 times the time before, th
 Checked after the change, on an Apple M4 Max with seed 281: 31,064 pairs and 90,023 shapes against exact arithmetic, 0 wrong. A new unit test compares `near` with a
 test of every envelope, also for NaN, infinite and very large coordinates.
 
+## All steps on threads
+
+The programs above take one polygon at a time, and only the test uses the threads. `geo.par_join` uses them for each step, and Zen C has the same with `rel_join`.
+For a fair comparison, GEOS has a program with this method too. The times are in ms, on one GB10, medians of 3 to 7 runs:
+
+| | 1 thread | 10 threads | 20 threads |
+|---|---:|---:|---:|
+| **Blood, `par_join`** | **803** | **140** | **135** |
+| Zen C, `rel_join` | 770 | 190 | 177 |
+| GEOS, coordinates | 1162 | 725 | 721 |
+| GEOS, a geometry for each point | not run | 768 | 732 |
+
+- GEOS makes its index on one thread, and that takes about 670 ms. Its other steps take about 50 ms with 10 threads.
+- The index of Blood takes 38 ms with 10 threads. Tasks sort parts of 65,536 points by x. Then each task takes a slice of them all, and makes a small tree of it.
+  A tree over the slices leads to these trees. Each task has its own lists, so this needs no unsafe code.
+- One polygon has more than a quarter of the points that are in a polygon. So a polygon with more than 4,096 candidates is divided.
+
+`Boxes` also had a bug, in 0.3.0 and before: a point with NaN in y only, but not in x, could hide its neighbours in the tree, so `near` and `join` missed them.
+It is fixed, with a test that failed before.
+
+Checked after this change, on an Apple M4 Max with seed 291: 31,004 pairs and 90,030 shapes against exact arithmetic, 0 wrong. The join of 20,000 points and 2,500
+zones on one thread takes the same time as before.
+
 ## Answers
 
 The answers: 1,715,217 points are in one polygon, 3,284,783 are in none, and none is in two. All programs gave the same polygon for each point, with each
 number of threads. The time zone and the polygon are those of the labels for all points.
 
-These times come from programs with a clock around each part, which aren't in this repository. [`examples/pip`](../examples/pip/main.blood) is the same method
-without the clocks. In the first run it took 1409 ms with 1 thread and 1264 ms with 10 (medians of 3 runs), with the same answers. On a Mac it used 7.0 GB of memory, with the files.
+These times come from programs with a clock around each part, which aren't in this repository. [`examples/pip`](../examples/pip/main.blood) was the same
+method without the clocks, and now uses `par_join`. In the first run it took 1409 ms with 1 thread and 1264 ms with 10 (medians of 3 runs), with the same answers. On a Mac it used 7.0 GB of memory, with the files.
