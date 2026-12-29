@@ -1,7 +1,7 @@
 # blood-geo
 
 2D geometry in [Blood](https://github.com/anomalyco/blood), a new programming language: do two shapes touch, cross or contain each other?
-[GEOS](https://libgeos.org) 3.15.1 is the judge: `blood-geo` gives the same answers, and its library doesn't call GEOS.
+The judge is exact arithmetic: for valid shapes `blood-geo` gives the exact answer, also where [GEOS](https://libgeos.org) 3.15.1 rounds and is wrong. Its library doesn't call GEOS.
 
 <p align="center"><a href="https://claude.ai/artifact/7co4k6iGbKkXq95zqMmhhA"><img src="docs/images/explainer.png" width="720" alt="The explainer page: a park with a lake, a duck on the lake, and the matrix that says the duck is not in the park"></a></p>
 
@@ -32,8 +32,8 @@ let is_match = road.relates_as(parcel, "T*T***T**")?
 | Check the range of the coordinates, or the OGC rules | `fits`, `is_valid` |
 | Make a valid shape from an invalid one. No other call does this | `repair` |
 
-It reads all 2D types from WKB, also empty and invalid ones. Where GEOS gives a wrong answer, `geo` gives the same one. Where GEOS throws or crashes, the call
-fails with `RelateError`.
+It reads all 2D types from WKB, also empty and invalid ones. For valid shapes the answer is exact. Invalid shapes have no exact answer: `geo`
+uses the method of JTS and GEOS. If the answer needs a NaN or an infinity, the call fails with `RelateError`.
 
 ## Results
 
@@ -43,8 +43,15 @@ fails with `RelateError`.
 |---|---:|---:|---:|---:|
 | Faster than GEOS | 60 of 60 rows | 57 of 58 | 58 of 60 | 59 of 60 |
 | Time compared with GEOS, median | 0.29× | 0.35× | 0.33× | 0.32× |
-| Random pairs compared with GEOS | 310,000 | 155,000 | 310,000 | 123,000, through the answers of the Mac |
-| Unexplained differences | 0 | 0 | 0 | 0 |
+
+These are the times of version 0.1.1.
+
+Correct answers of version 0.3.0, on the M4 Max ([results/exact.md](results/exact.md)):
+
+| Judged with exact arithmetic | Pairs | Wrong, `geo` | Wrong, GEOS 3.15.1 |
+|---|---:|---:|---:|
+| Random valid pairs that almost touch, a quarter with extreme coordinates | 39,180 | 0 | 3,578 |
+| Valid pairs from the test files of GEOS and JTS | 4,453 | 0 | not counted |
 
 Time for one pair of shapes with 100 vertices on the M4 Max, one thread, in µs:
 
@@ -58,7 +65,7 @@ Time for one pair of shapes with 100 vertices on the M4 Max, one thread, in µs:
 - `geo.join` finds the zone of 20,000 points among 2,500 zones in 4.8 ms. A test of every pair takes 361 ms.
 - Blood isn't always the fastest: Zen C wins about a third of the rows, most of them with 10 vertices. Zen C doesn't have the latest improvements of this library.
 - Blood uses the most memory, 1.1 to 2.7 times that of Zen C and GEOS.
-- "Explained" differences are pairs where GEOS crashes. [docs/known.md](docs/known.md) lists them.
+- [docs/known.md](docs/known.md) lists why GEOS is wrong in some pairs.
 
 [docs/benchmarks.md](docs/benchmarks.md) has the method, all times and the limits of these numbers.
 
@@ -73,8 +80,9 @@ examples/run.sh                 # builds the examples and checks their output
 ~/.local/blood/blood test geo   # the unit tests
 ```
 
-The version of the library is 0.2.0. It adds `fits`, `is_valid` and `repair`. The times in this repository are those of 0.1.1, and the calls that they measure
-have not changed since.
+The version of the library is 0.3.0. Its answers are exact, where 0.2.0 copied the wrong answers of GEOS, and `RelateError.EmptyMember` is gone. The other times in
+this repository are those of 0.1.1. On the M4 Max, 0.3.0 takes 0.99 times as long as 0.2.0 in the median of 52 rows, and 1.09 times in the slowest row.
+A collection of polygons that overlap can take up to twice as long (`results/exact.md`).
 
 [docs/guide.md](docs/guide.md) shows how to use the library in your own package.
 
@@ -84,7 +92,7 @@ have not changed since.
 |---|---|
 | `geo/` | The library, in pure Blood: no host access and no C code |
 | `examples/` | A short example of each part of the library |
-| `parity/` | The comparisons with GEOS |
+| `parity/` | The exact judge, and the comparisons with GEOS |
 | `bench/`, `bench.sh` | Times against Zen C, GEOS and Rust `geo`, on macOS, Linux and Windows |
 | `smoke/`, `smoke.sh` | The first feasibility test. Of the Blood packages, only this one links GEOS |
 | `docs/`, `results/` | The documents, and the report and times of each phase |
@@ -97,10 +105,11 @@ They need GEOS 3.15.1, and [zenc-geo](https://github.com/mraad/zenc-geo) (with t
 | Command | What it does | Time |
 |---|---|---|
 | `parity/run.sh` | Reads damaged and correct WKB | 15 seconds |
-| `parity/relate.sh` | Compares the predicates with GEOS. Also needs g++ 16 and CMake, and builds its own GEOS once | 1 minute |
-| `parity/repair.sh` | Compares `is_valid` and `repair` with GEOS. Run `parity/relate.sh` first | 15 seconds |
+| `parity/relate.sh` | Counts where the predicates differ from GEOS, which isn't always right. Also needs g++ 16 and CMake, and builds its own GEOS once | 1 minute |
+| `parity/exact.sh` | Judges the predicates and `is_valid` with exact arithmetic. Run `parity/relate.sh` first | 1 minute |
+| `parity/repair.sh` | Judges `repair` with GEOS. Run `parity/relate.sh` first | 15 seconds |
 | `parity/linux.sh` | All of them, and more, on Linux with Docker (x86-64, or arm64 with `PLATFORM=linux/arm64`) | 2 to 4 minutes |
-| `TIMES=0 ./smoke.sh` | The arithmetic, bit by bit | 1 minute |
+| `TIMES=0 ./smoke.sh` | The arithmetic, judged with exact integers where it differs from GEOS | 1 minute |
 | `./bench.sh 2 3` | The times on a Mac. Also needs Zen C and Cargo | 4 minutes |
 
 `bench/linux.sh` and `bench/windows.ps1` measure the times on Linux and Windows, without Rust.
@@ -116,9 +125,9 @@ They need GEOS 3.15.1, and [zenc-geo](https://github.com/mraad/zenc-geo) (with t
 
 - [Guide](docs/guide.md): how to use the library, and how it works
 - [Benchmarks](docs/benchmarks.md): all times on four processors
-- [Known GEOS cases](docs/known.md): what the comparison does where GEOS is wrong or crashes
+- [Known GEOS cases](docs/known.md): where GEOS is wrong or crashes, and what `geo` does
 - [Notes about Blood](docs/blood-notes.md): what we learned about the language
-- Reports: [smoke test](results/smoke.md), phases [1](results/phase1.md), [2](results/phase2.md), [3](results/phase3.md), [4](results/phase4.md), [5](results/phase5.md), [6](results/phase6.md), [geo 0.1.1](results/geo-0.1.1.md), and [validity and repair](results/repair.md)
+- Reports: [smoke test](results/smoke.md), phases [1](results/phase1.md), [2](results/phase2.md), [3](results/phase3.md), [4](results/phase4.md), [5](results/phase5.md), [6](results/phase6.md), [geo 0.1.1](results/geo-0.1.1.md), [validity and repair](results/repair.md), and [exact answers](results/exact.md)
 
 Related projects: [zenc-geo](https://github.com/mraad/zenc-geo), [rattle-geo](https://github.com/mraad/rattle-geo) and [hare-geo](https://github.com/mraad/hare-geo).
 

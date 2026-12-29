@@ -209,6 +209,18 @@ static const char *area_difference(const GEOSGeometry *in, GEOSGeometry *want, G
     return why;
 }
 
+/// True if a coordinate is not 0 and below 1e-50 or above 1e50. GEOS can then call a valid geometry invalid. exact.py judges the validity.
+static int find_extreme(double *x, double *y, void *found) {
+    double v[2] = {fabs(*x), fabs(*y)};
+    for (int i = 0; i < 2; i++) if (v[i] > 1e50 || (v[i] != 0 && v[i] < 1e-50)) *(int *)found = 1;
+    return 1;
+}
+static int is_extreme(const GEOSGeometry *g) {
+    int found = 0;
+    GEOSGeom_destroy(GEOSGeom_transformXY(g, find_extreme, &found));
+    return found;
+}
+
 /// `in` is the geometry before the repair.
 static const char *difference(const GEOSGeometry *in, GEOSGeometry *want, GEOSGeometry *got) {
     int kind = GEOSGeomTypeId(in);
@@ -235,7 +247,7 @@ int main(int argc, char **argv) {
     Words cases = load(argv[1]), ours = load(argv[2]);
     params = GEOSMakeValidParams_create();
     GEOSMakeValidParams_setMethod(params, GEOS_MAKE_VALID_STRUCTURE);
-    long shapes = 0, valid = 0, repaired = 0, refused[UNREAD + 1] = {0}, no_answer = 0, bad = 0;
+    long shapes = 0, valid = 0, repaired = 0, refused[UNREAD + 1] = {0}, no_answer = 0, extreme = 0, bad = 0;
     while (cases.at < cases.end) {
         next(&cases);
         for (int k = 0; k < 2; k++, shapes++) {
@@ -248,6 +260,7 @@ int main(int argc, char **argv) {
             else if (code != OK) refused[code]++;
             else if (!got) why = "GEOS can't read the repair";
             else if (GEOSisValid(g) == 1) valid++, why = GEOSEqualsIdentical(g, got) == 1 ? NULL : "a valid geometry has changed";
+            else if (is_extreme(g) && GEOSEqualsIdentical(g, got) == 1) extreme++;
             else if (GEOSisValid(got) != 1) why = "the repair isn't valid";
             else if (!(want = GEOSMakeValidWithParams(g, params))) no_answer++;
             else repaired++, why = difference(g, want, got);
@@ -264,7 +277,7 @@ int main(int argc, char **argv) {
     }
     if (ours.at != ours.end) fail("too many answers");
     printf("repair %ld shapes: %ld valid, %ld repaired, %ld without an answer of GEOS, %ld OutOfRange, %ld Unsettled, "
-           "%ld unread, %ld mismatch, %ld areas where GEOS is wrong, %ld holes on a spike, %ld with a line, widest difference %.1e\n",
-           shapes, valid, repaired, no_answer, refused[OUT_OF_RANGE], refused[UNSETTLED], refused[UNREAD], bad, geos_off, spikes, lines, worst);
+           "%ld unread, %ld mismatch, %ld areas where GEOS is wrong, %ld holes on a spike, %ld with a line, %ld extreme and valid, widest difference %.1e\n",
+           shapes, valid, repaired, no_answer, refused[OUT_OF_RANGE], refused[UNSETTLED], refused[UNREAD], bad, geos_off, spikes, lines, extreme, worst);
     return bad > 0;
 }

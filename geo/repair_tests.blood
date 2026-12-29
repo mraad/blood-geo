@@ -1,4 +1,4 @@
-/// Small known answers for `fits`, `is_valid` and `repair`. `parity/repair.sh` compares random shapes with GEOS.
+/// Small known answers for `fits`, `is_valid` and `repair`. `parity/exact.sh` and `parity/repair.sh` judge random shapes.
 namespace geo
 
 priv fn park() -> Vec<f64> { box_ring(0.0, 0.0, 9.0, 9.0) }

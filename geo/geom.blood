@@ -247,3 +247,45 @@ priv fn geom_of_point(x: f64, y: f64) -> Geom {
         is_moderate: is_moderate(x) && is_moderate(y),
     }
 }
+
+/// The power of 2 of a number that isn't 0: `2^p <= |v| < 2^(p + 1)`.
+priv fn power_of(v: f64) -> i64 {
+    let bits = v.to_bits() & 0x7FFF_FFFF_FFFF_FFFF
+    let e = bits >> 52
+    if e > 0 { e.to_i64() - 1023 } else { -1011 - bits.leading_zeros().to_i64() }
+}
+
+/// The lowest and the highest power of 2 of the coordinates that aren't 0.
+priv fn widen_powers(g: Geom, mut lo: i64, mut hi: i64) {
+    for vs in [g.xs(), g.ys()] {
+        for v in vs {
+            if v == 0.0 { continue }
+            lo = std.num.min(lo, power_of(v))
+            hi = std.num.max(hi, power_of(v))
+        }
+    }
+}
+
+/// `v * 2^k`, in two steps because `2^k` itself can be too large.
+priv fn times_power(v: f64, k: i64) -> f64 {
+    let half = k / 2
+    v * std.f64.from_bits((1023 + half).to_u64() << 52) * std.f64.from_bits((1023 + k - half).to_u64() << 52)
+}
+
+priv fn rect_times_power(r: Rect, k: i64) -> Rect {
+    Rect { x0: times_power(r.x0, k), y0: times_power(r.y0, k), x1: times_power(r.x1, k), y1: times_power(r.y1, k) }
+}
+
+/// A copy with all coordinates times `2^k`.
+priv fn times_power_of_2(g: Geom, k: i64) -> Geom {
+    let out = g.clone()
+    out.is_moderate = true
+    for i in 0..out.xs.len() {
+        out.xs[i] = times_power(out.xs[i], k)
+        out.ys[i] = times_power(out.ys[i], k)
+        out.is_moderate = out.is_moderate && is_moderate(out.xs[i]) && is_moderate(out.ys[i])
+    }
+    for i in 0..out.rings.len() { out.rings[i].envelope = rect_times_power(out.rings[i].envelope, k) }
+    for i in 0..out.elems.len() { out.elems[i].envelope = rect_times_power(out.elems[i].envelope, k) }
+    out
+}

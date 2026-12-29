@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Usage: parity/linux.sh [COUNT] [SEED]   All comparisons with GEOS on x86-64 Linux, which is the reference, in a container:
+# Usage: parity/linux.sh [COUNT] [SEED]   All checks on x86-64 Linux, in a container:
 # unit tests, 10,000,000 orientations and segment pairs, damaged WKB (parity/run.sh), the predicates (parity/relate.sh, which
-# has the meaning of COUNT and SEED), and validity and repair (parity/repair.sh). Needs Docker. It uses CPUS processors (default 12).
+# has the meaning of COUNT and SEED), the exact judge (parity/exact.sh), and repair (parity/repair.sh). Needs Docker. It uses CPUS processors (default 12).
 # PLATFORM=linux/arm64 tests on arm64.
-# Exits non-zero on a mismatch.
+# Exits non-zero if a check fails.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 CPUS=${CPUS:-12} PLATFORM=${PLATFORM:-linux/amd64}

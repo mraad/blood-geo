@@ -115,6 +115,22 @@ priv fn owns(e: Edges, u: Segment, p: Point) -> bool {
     !e.paths[u.path].is_closed && u.at + 2 == e.paths[u.path].first + e.paths[u.path].count
 }
 
+/// The section of segment `u` at its crossing with the segment `from to`.
+priv fn section_at_crossing(e: Edges, u: Segment, s: Spot, from: Point, to: Point) -> Section {
+    Section {
+        at: s.near,
+        crossing: .Some(Crossing { from, to, error: s.error }),
+        before: .Some(e.points[u.at]),
+        after: .Some(e.points[u.at + 1]),
+        elem: e.paths[u.path].elem,
+        ring: e.paths[u.path].ring,
+        polygonal: e.paths[u.path].polygonal,
+        side: e.side,
+        is_area: e.paths[u.path].is_area,
+        is_vertex: false,
+    }
+}
+
 priv fn section_at(e: Edges, u: Segment, p: Point) -> Section {
     let first = e.paths[u.path].first
     let last = first + e.paths[u.path].count - 1
@@ -141,6 +157,7 @@ priv fn section_at(e: Edges, u: Segment, p: Point) -> Section {
     }
     Section {
         at: p,
+        crossing: .None,
         before,
         after,
         elem: e.paths[u.path].elem,
@@ -152,7 +169,7 @@ priv fn section_at(e: Edges, u: Segment, p: Point) -> Section {
     }
 }
 
-/// `is_in_order`: in the order of GEOS, for coordinates that aren't moderate. Otherwise the order can't change a result, and a chain
+/// `is_in_order`: in the order of GEOS, for coordinates that aren't finite. Otherwise the order can't change a result, and a chain
 /// is near the next one, so the tree needs no sort.
 priv fn chain_tree(e: Edges, is_in_order: bool) -> Tree { tree_over([c.envelope for c in e.chains], is_in_order) }
 

@@ -1,4 +1,4 @@
-/// The edges of one geometry with what finds them: by box, by vertex and by height.
+/// What finds the edges of one geometry: by box and by vertex ([[Index]]), and by height ([[Slabs]]).
 namespace geo
 
 priv struct Index {
@@ -6,8 +6,6 @@ priv struct Index {
     /// Over the chains of the edges.
     priv tree: Tree,
     priv vertices: VertexTable,
-    /// Only for a prepared geometry.
-    priv slabs: Slabs,
 }
 
 /// The edges alone. The caller adds the other parts when they are needed.
@@ -16,7 +14,6 @@ priv fn index_of_edges(move edges: Edges) -> Index {
         edges,
         tree: Tree { nodes: [], leaf_count: 0 },
         vertices: VertexTable { slots: [] },
-        slabs: Slabs { edges: [], starts: [], y0: 0.0, scale: 0.0 },
     }
 }
 
@@ -95,18 +92,22 @@ priv fn slabs_of(g: Geom) -> Slabs {
     t
 }
 
+/// The first edge of a ring in slab `k`, or of a later ring.
+priv fn first_in_slab(t: Slabs, k: u64, ring: u64) -> u64 {
+    let lo = t.starts[k]
+    let hi = t.starts[k + 1]
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if t.edges[mid].ring < ring { lo = mid + 1 } else { hi = mid }
+    }
+    lo
+}
+
 /// [[locate_in_ring]] with only the edges at the height of `q`.
 priv fn locate_in_slab(g: Geom, t: Slabs, ring: u64, q: Point) -> Location fails { NonFinite } {
     let k = slab_at(t, q.y)
-    let edges = t.edges[t.starts[k]..t.starts[k + 1]]
-    let lo: u64 = 0
-    let hi = edges.len()
-    while lo < hi {
-        let mid = (lo + hi) / 2
-        if edges[mid].ring < ring { lo = mid + 1 } else { hi = mid }
-    }
     let is_odd = false
-    for e in edges[lo..] {
+    for e in t.edges[first_in_slab(t, k, ring)..t.starts[k + 1]] {
         if e.ring != ring { break }
         match ray_step(q, point_at(g, e.end - 1), point_at(g, e.end))? {
             .On => { return .Boundary }

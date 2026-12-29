@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Usage: parity/repair.sh [COUNT] [SEED]   Compares `is_valid` and `repair` with GEOS 3.15.1: the shapes of the GEOS and JTS test files, and
+# Usage: parity/repair.sh [COUNT] [SEED]   Judges `repair` with GEOS 3.15.1: the shapes of the GEOS and JTS test files, and
 # COUNT random pairs (default 90000): plain, with NaN and infinities, and with many vertices, a third each. Exits non-zero on a mismatch.
 #
-# `is_valid` has to give the answer of GEOS. `repair.c` describes what a repair has to be. Needs what `relate.sh` built.
+# It also counts where `is_valid` differs from GEOS, which rounds: `exact.sh` judges that. `repair.c` describes what a repair has to be. Needs what `relate.sh` built.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH=$HOME/.local/blood:$PATH
@@ -15,7 +15,7 @@ blood build parity.main -o $T/ours
 
 compare() { # NAME: judges $T/NAME.cases
 	local f=$T/$1
-	{ $T/ours valid < "$f.cases" > "$f.valid" && $ORACLE compare-valid "$f.valid" < "$f.cases" &&
+	{ $T/ours valid < "$f.cases" > "$f.valid" && { $ORACLE compare-valid "$f.valid" < "$f.cases" || true; } &&
 		$T/ours repair < "$f.cases" > "$f.repair" && $T/judge "$f.cases" "$f.repair"; } > "$f.log" 2>&1 || echo "FAILED $1" >> "$f.log"
 }
 block() { $ORACLE gen "$SEED" "$2" "$3" $1 > "$T/$1.$2.cases"; compare "$1.$2"; rm -f "$T/$1.$2".{cases,valid,repair}; }
@@ -39,10 +39,10 @@ for k in plain nonfinite dense; do for i in $(seq 0 $((COUNT / 3 / BLOCK - 1)));
 	xargs -P 8 -L 1 bash -c 'block "$1" "$2" "$3"' block
 grep -hvE '^(valid|repair) ' $T/*.log | cut -c1-600 | head -40 || true
 # "valid 3000 cases: 6000 match, 0 mismatch", "repair 6000 shapes: 4000 valid, .., widest difference 7.1e-13"
-awk '/^valid [0-9]/ { s += $4; b += $6 } END { printf "is_valid: %d match, %d mismatch\n", s, b }' $T/*.log
+awk '/^valid [0-9]/ { s += $4; b += $6 } END { printf "is_valid: %d as in GEOS, %d different\n", s, b }' $T/*.log
 awk '/^repair [0-9]/ { m = split($0, p, /[:,] /); for (i = 2; i < m; i++) { c = p[i]; sub(/ .*/, "", c); w = p[i]; sub(/^[0-9]+ /, "", w); if (!(w in t)) name[++k] = w; t[w] += c } }
 	END { printf "repair:"; for (i = 1; i <= k; i++) printf " %d %s%s", t[name[i]], name[i], (i < k ? "," : "\n") }' $T/*.log
-[ "$(cat $T/*.log | grep -c '^repair [0-9]')" = $((COUNT / 3 / BLOCK * 3 + 1)) ] || rc=1
+for k in valid repair; do [ "$(cat $T/*.log | grep -c "^$k [0-9]")" = $((COUNT / 3 / BLOCK * 3 + 1)) ] || { echo "FAILED: a block without a result of '$k'"; rc=1; }; done
 ! grep -q '^FAILED' $T/*.log || rc=1
 [ $rc = 0 ] && echo "repair: ok" || echo "repair: FAILED"
 exit $rc

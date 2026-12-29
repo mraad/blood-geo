@@ -1,4 +1,5 @@
-/// Orientation, segment intersection and ring direction, with the same bits as GEOS 3.15.1.
+/// Orientation, segment intersection and ring direction. Each filter gives a sign only if rounding can't change it, and
+/// `exact.blood` gives the others.
 ///
 /// Ported from `zenc-geo/relate/robust.zc`, which follows the JTS Topology Suite (CGAlgorithmsDD, DD,
 /// RobustLineIntersector, Orientation, Distance; EDL 1.0, see LICENSE-JTS.txt). The order of the
@@ -96,6 +97,40 @@ priv fn sign(hi: f64, lo: f64) -> i64 {
     }
 }
 
+/// Whether `a - b` is `d` without rounding.
+@inline
+priv fn is_exact_difference(a: f64, b: f64, d: f64) -> bool {
+    let u = a - d
+    let v = d + u
+    (a - v) + (u - b) == 0.0
+}
+
+/// Whether a product or a factor leaves room for the splits and the error term of [[dd_mul]].
+@inline
+priv fn has_room(v: f64) -> bool { v.abs() > 1e-250 && v.abs() < 1e250 }
+
+/// The sign of `(b - a) x (d - c)` for finite points, without rounding.
+priv fn cross_sign(a: Point, b: Point, c: Point, d: Point) -> i64 {
+    let ux = b.x - a.x
+    let uy = b.y - a.y
+    let vx = d.x - c.x
+    let vy = d.y - c.y
+    let l = ux * vy
+    let r = uy * vx
+    let det = l - r
+    if has_room(det) && det.abs() > (l.abs() + r.abs()) * 1e-15 { return if det > 0.0 { 1 } else { -1 } }
+    // A difference is 0 only if the two numbers are equal.
+    if (ux == 0.0 || vy == 0.0) && (uy == 0.0 || vx == 0.0) { return 0 }
+    if is_exact_difference(b.x, a.x, ux) && is_exact_difference(b.y, a.y, uy) && is_exact_difference(d.x, c.x, vx)
+        && is_exact_difference(d.y, c.y, vy) && has_room(l) && has_room(r) && has_room(ux) && has_room(uy) && has_room(vx) && has_room(vy) {
+        let s = dd_mul(dd(ux), dd(vy))
+        let t = dd_mul(dd(uy), dd(vx))
+        return if s.hi != t.hi { if s.hi > t.hi { 1 } else { -1 } } else { sign(s.lo - t.lo, 0.0) }
+    }
+    cross_sign_exact(a, b, c, d)
+}
+
+/// Only for `a` and `b` that aren't finite, as in GEOS.
 @inline(never)
 priv fn orientation_dd(a: Point, b: Point, q: Point) -> i64 {
     let dx1 = dd_add(dd(b.x), dd(-a.x))
@@ -106,7 +141,7 @@ priv fn orientation_dd(a: Point, b: Point, q: Point) -> i64 {
     sign(d.hi, d.lo)
 }
 
-/// 1 if `q` is left of the line from `a` to `b`, -1 if it is right, 0 if the three are on one line.
+/// 1 if `q` is left of the line from `a` to `b`, -1 if it is right, 0 if the three are on one line, without rounding.
 /// As in GEOS, only `q` is checked for a NaN or an infinity.
 pub fn orientation(a: Point, b: Point, q: Point) -> i64 fails { NonFinite } {
     if !q.x.is_finite() || !q.y.is_finite() { fail NonFinite {} }
@@ -114,8 +149,10 @@ pub fn orientation(a: Point, b: Point, q: Point) -> i64 fails { NonFinite } {
     let l = (a.x - q.x) * (b.y - q.y)
     let r = (a.y - q.y) * (b.x - q.x)
     let det = l - r
-    if det.abs() >= (l + r).abs() * 3.3306690621773724e-16 { return sign(det, 0.0) }
-    orientation_dd(a, b, q)
+    let is_sure = det.abs() >= (l + r).abs() * 3.3306690621773724e-16
+    if is_sure && has_room(det) { return if det > 0.0 { 1 } else { -1 } }
+    if a.x.is_finite() && a.y.is_finite() && b.x.is_finite() && b.y.is_finite() { return cross_sign(q, a, q, b) }
+    if is_sure { sign(det, 0.0) } else { orientation_dd(a, b, q) }
 }
 
 // Not `std.f64.min` and `max`: with a NaN, GEOS's std::min and std::max give the first argument.
@@ -175,8 +212,9 @@ priv fn nearest_end(p1: Point, p2: Point, q1: Point, q2: Point) -> Point {
     best
 }
 
+/// The rounded crossing point of two lines, and the size of its divisor. NaN if the arithmetic finds none.
 @inline(never)
-priv fn crossing(p1: Point, p2: Point, q1: Point, q2: Point) -> Point {
+priv fn crossing_near(p1: Point, p2: Point, q1: Point, q2: Point) -> (Point, f64) {
     let px = dd_sub(dd(p1.y), dd(p2.y))
     let py = dd_sub(dd(p2.x), dd(p1.x))
     let pw = dd_sub(dd_mul(dd(p1.x), dd(p2.y)), dd_mul(dd(p2.x), dd(p1.y)))
@@ -189,10 +227,15 @@ priv fn crossing(p1: Point, p2: Point, q1: Point, q2: Point) -> Point {
     if !(w.hi == 0.0 && w.lo == 0.0) {
         let xw = dd_div(x, w)
         let yw = dd_div(y, w)
-        let c = Point { x: xw.hi + xw.lo, y: yw.hi + yw.lo }
-        if in_box(p1, p2, c) && in_box(q1, q2, c) { return c }
+        return (Point { x: xw.hi + xw.lo, y: yw.hi + yw.lo }, w.hi.abs())
     }
-    nearest_end(p1, p2, q1, q2)
+    (Point { x: std.f64.NAN, y: std.f64.NAN }, 0.0)
+}
+
+/// The rounded crossing point of two segments that cross in their interiors. It is in the boxes of both.
+priv fn crossing(p1: Point, p2: Point, q1: Point, q2: Point) -> Point {
+    let (c, _) = crossing_near(p1, p2, q1, q2)
+    if in_box(p1, p2, c) && in_box(q1, q2, c) { c } else { nearest_end(p1, p2, q1, q2) }
 }
 
 priv fn overlap(a: Point, b: Point, is_only_end: bool) -> Meeting {
@@ -213,8 +256,14 @@ priv fn collinear(p1: Point, p2: Point, q1: Point, q2: Point) -> Meeting {
     .Apart
 }
 
-/// What the segments `p1 p2` and `q1 q2` share.
+/// What the segments `p1 p2` and `q1 q2` share. The point of a proper crossing is rounded.
 pub fn meeting(p1: Point, p2: Point, q1: Point, q2: Point) -> Meeting fails { NonFinite } {
+    let m = meeting_kind(p1, p2, q1, q2)?
+    if m is .Proper { .. } { Meeting.Proper { at: crossing(p1, p2, q1, q2) } } else { m }
+}
+
+/// [[meeting]] without the point of a proper crossing.
+priv fn meeting_kind(p1: Point, p2: Point, q1: Point, q2: Point) -> Meeting fails { NonFinite } {
     if !boxes_meet(p1, p2, q1, q2) { return .Apart }
     let pq1 = orientation(p1, p2, q1)?
     let pq2 = orientation(p1, p2, q2)?
@@ -223,7 +272,7 @@ pub fn meeting(p1: Point, p2: Point, q1: Point, q2: Point) -> Meeting fails { No
     let qp2 = orientation(q1, q2, p2)?
     if qp1 * qp2 > 0 { return .Apart }
     if pq1 == 0 && pq2 == 0 && qp1 == 0 && qp2 == 0 { return collinear(p1, p2, q1, q2) }
-    if pq1 != 0 && pq2 != 0 && qp1 != 0 && qp2 != 0 { return Meeting.Proper { at: crossing(p1, p2, q1, q2) } }
+    if pq1 != 0 && pq2 != 0 && qp1 != 0 && qp2 != 0 { return Meeting.Proper { at: p1 } }
     // Equal ends come first: an orientation can be 0 for a point that is only very near.
     let at = if same(p1, q1) || same(p1, q2) {
         p1

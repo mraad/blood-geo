@@ -6,6 +6,8 @@ namespace geo
 
 priv struct Section {
     priv at: Point,
+    /// If the node is a crossing, the other edge and the error of `at`. `before` and `after` are then the ends of this edge.
+    priv crossing: Option<Crossing>,
     /// The vertex before `at` on the line or ring, `.None` at the end of an open line.
     priv before: Option<Point>,
     priv after: Option<Point>,
@@ -21,20 +23,36 @@ priv struct Section {
     priv is_vertex: bool,
 }
 
-/// An edge direction at the node. `locations` has left, on and right for A, then for B.
+@derive(Copy)
+priv struct Crossing { priv from: Point, priv to: Point, priv error: Point }
+
+/// An edge direction at the node, from `from` to `to`. `locations` has left, on and right for A, then for B.
 @derive(Copy)
 priv struct Direction {
+    priv from: Point,
     priv to: Point,
     priv locations: [Option<Location>; 6],
     /// 1 for a line, 2 for an area, for A and B.
     priv dims: [Option<i64>; 2],
 }
 
-/// Two sections at one point: `first` and the next one.
+/// Two sections at one point: `first` and the next one. `error` is that of `at.x`.
 @derive(Copy)
-priv struct Pair { priv at: Point, priv first: u64 }
+priv struct Pair { priv at: Point, priv error: f64, priv first: u64 }
 
-priv struct Star { priv at: Point, priv directions: Vec<Direction> }
+priv struct Star { priv directions: Vec<Direction> }
+
+priv fn spot_of(s: Section) -> Spot {
+    if s.crossing is .Some(c) && s.before is .Some(from) && s.after is .Some(to) {
+        return Spot { near: s.at, error: c.error, segments: .Some([from, to, c.from, c.to]) }
+    }
+    spot(s.at)
+}
+
+/// Where the edge to `before` starts. A crossing has no exact coordinates, but the direction is that of the segment.
+priv fn start_before(s: Section) -> Point { if s.crossing.is_some() { s.after ?? s.at } else { s.at } }
+
+priv fn start_after(s: Section) -> Point { if s.crossing.is_some() { s.before ?? s.at } else { s.at } }
 
 priv fn compare_ends(a: Option<Point>, b: Option<Point>) -> Ordering {
     let .Some(p) = a else { return if b is .None { .Equal } else { .Less } }
@@ -76,6 +94,15 @@ priv fn compare_angles(o: Point, p: Point, q: Point) -> i64 fails { NonFinite, R
     orientation(o, q, p)?
 }
 
+/// [[compare_angles]] for the directions `o p` and `u q`.
+priv fn compare_ways(o: Point, p: Point, u: Point, q: Point) -> i64 fails { NonFinite, RelateError } {
+    if same(o, u) { return compare_angles(o, p, q)? }
+    let a = quadrant(o, p)?
+    let b = quadrant(u, q)?
+    if a != b { return if a > b { 1 } else { -1 } }
+    cross_sign(u, q, o, p)
+}
+
 /// 1 if `o p` is between the two directions, -1 if not, 0 if it is equal to one of them.
 priv fn between(o: Point, p: Point, lo: Point, hi: Point) -> i64 fails { NonFinite, RelateError } {
     let a = compare_angles(o, p, lo)?
@@ -106,10 +133,10 @@ priv struct Added { priv index: u64, priv is_new: bool }
 
 /// Adds one edge, or merges it with the edge in the same direction. `is_forward` is for an area: the edge leaves the node
 /// along the ring, so the interior is on its right. `.None` if there is no edge.
-priv fn add_edge(mut t: Star, side: u64, end: Option<Point>, is_area: bool, is_forward: bool) -> Option<Added>
+priv fn add_edge(mut t: Star, side: u64, from: Point, end: Option<Point>, is_area: bool, is_forward: bool) -> Option<Added>
 fails { NonFinite, RelateError } {
     let .Some(to) = end else { return .None }
-    if same(t.at, to) { return .None }
+    if same(from, to) { return .None }
     let on: Location = if is_area { .Boundary } else { .Interior }
     let left: Location = if is_area && !is_forward { .Interior } else { .Exterior }
     let right: Location = if is_area && is_forward { .Interior } else { .Exterior }
@@ -117,7 +144,7 @@ fails { NonFinite, RelateError } {
     let l = 3 * side
     let index = t.directions.len()
     for i in 0..t.directions.len() {
-        let c = compare_angles(t.at, t.directions[i].to, to)?
+        let c = compare_ways(t.directions[i].from, t.directions[i].to, from, to)?
         if c == 1 {
             index = i
             break
@@ -138,7 +165,7 @@ fails { NonFinite, RelateError } {
         }
         return .Some(Added { index: i, is_new: false })
     }
-    let d = Direction { to, locations: [.None, .None, .None, .None, .None, .None], dims: [.None, .None] }
+    let d = Direction { from, to, locations: [.None, .None, .None, .None, .None, .None], dims: [.None, .None] }
     d.dims[side] = .Some(dim)
     d.locations[l] = .Some(left)
     d.locations[l + 1] = .Some(on)
@@ -151,11 +178,33 @@ priv fn put_inside(mut t: Star, i: u64, side: u64) {
     for c in 3 * side..3 * side + 3 { t.directions[i].locations[c] = .Some(.Interior) }
 }
 
-/// Adds the two edges of a section. The edges between them lie inside the area.
-priv fn add_section(mut t: Star, side: u64, is_area: bool, before: Option<Point>, after: Option<Point>)
-fails { NonFinite, RelateError } {
-    let first = add_edge(mut t, side, before, is_area, false)?
-    let second = add_edge(mut t, side, after, is_area, true)?
+/// Whether an earlier area of the same geometry covers this direction, and no edge of that area has it.
+priv fn is_direction_covered(t: Star, side: u64, from: Point, end: Option<Point>) -> bool fails { NonFinite, RelateError } {
+    let .Some(to) = end else { return false }
+    let l = 3 * side
+    if !t.directions.any({ d => d.locations[l] == .Some(.Interior) }) { return false }
+    // The location left of the edge before this one. The last edge is before the first one.
+    let left: Option<Location> = .None
+    for d in t.directions { if d.locations[l].is_some() { left = d.locations[l] } }
+    let has_passed = false
+    for d in t.directions {
+        let c = compare_ways(d.from, d.to, from, to)?
+        if c == 0 && d.dims[side].is_some() { return false }
+        if c >= 0 { has_passed = true }
+        if !has_passed && d.locations[l].is_some() { left = d.locations[l] }
+    }
+    left == .Some(.Interior)
+}
+
+/// Adds the edge before `s`, and the edge after `u`, which is `s` or another section of the same polygon. The edges between them
+/// lie inside the area.
+priv fn add_section(mut t: Star, s: Section, u: Section) fails { NonFinite, RelateError } {
+    let side = s.side
+    let is_area = s.is_area
+    let is_first_covered = is_area && is_direction_covered(t, side, start_before(s), s.before)?
+    let is_second_covered = is_area && is_direction_covered(t, side, start_after(u), u.after)?
+    let first = add_edge(mut t, side, start_before(s), s.before, is_area, false)?
+    let second = add_edge(mut t, side, start_after(u), u.after, is_area, true)?
     if !is_area { return }
     let .Some(from) = first else { fail .Degenerate }
     let .Some(to) = second else { fail .Degenerate }
@@ -168,8 +217,8 @@ fails { NonFinite, RelateError } {
         put_inside(mut t, i, side)
         i = (i + 1) % n
     }
-    if t.directions[(a + n - 1) % n].locations[3 * side] == .Some(.Interior) { put_inside(mut t, a, side) }
-    if t.directions[(b + 1) % n].locations[3 * side + 2] == .Some(.Interior) { put_inside(mut t, b, side) }
+    if is_first_covered || t.directions[(a + n - 1) % n].locations[3 * side] == .Some(.Interior) { put_inside(mut t, a, side) }
+    if is_second_covered || t.directions[(b + 1) % n].locations[3 * side + 2] == .Some(.Interior) { put_inside(mut t, b, side) }
 }
 
 /// Adds the sections of one polygon. Rings that meet at the node are joined, so that each added section encloses a part of
@@ -182,7 +231,7 @@ priv fn add_polygon(mut t: Star, sections: [Section]) fails { NonFinite, RelateE
         let q = sections[b].before
         let .Some(to) = p else { fail .Degenerate }
         let .Some(other) = q else { fail .Degenerate }
-        compare_angles(sections[a].at, to, other)? < 0
+        compare_ways(start_before(sections[a]), to, start_before(sections[b]), other)? < 0
     }?
     let m: u64 = 1
     for i in 1..order.len() {
@@ -192,14 +241,13 @@ priv fn add_polygon(mut t: Star, sections: [Section]) fails { NonFinite, RelateE
         }
     }
     order.truncate(m)
-    let side = sections[0].side
-    if m == 1 { return add_section(mut t, side, true, sections[order[0]].before, sections[order[0]].after)? }
+    if m == 1 { return add_section(mut t, sections[order[0]], sections[order[0]])? }
     let shell: u64 = 0
     while shell < m && sections[order[shell]].ring != 0 { shell += 1 }
     if shell == m {
         // Only holes: the interior is between each hole and the next one.
         for i in 0..m {
-            add_section(mut t, side, true, sections[order[i]].before, sections[order[(i + 1) % m]].after)?
+            add_section(mut t, sections[order[i]], sections[order[(i + 1) % m]])?
         }
         return
     }
@@ -209,18 +257,18 @@ priv fn add_polygon(mut t: Star, sections: [Section]) fails { NonFinite, RelateE
         let last = from
         i = (i + 1) % m
         while sections[order[i]].ring != 0 {
-            add_section(mut t, side, true, sections[last].before, sections[order[i]].after)?
+            add_section(mut t, sections[last], sections[order[i]])?
             last = order[i]
             i = (i + 1) % m
         }
-        add_section(mut t, side, true, sections[last].before, sections[from].after)?
+        add_section(mut t, sections[last], sections[from])?
         if i == shell { break }
     }
 }
 
 /// All edges around a node, from its sections in the order of [[compare_sections]].
 priv fn star_of(sections: [Section]) -> Star fails { NonFinite, RelateError } {
-    let t = Star { at: sections[0].at, directions: [] }
+    let t = Star { directions: [] }
     let i: u64 = 0
     while i < sections.len() {
         let k = i + 1
@@ -232,7 +280,7 @@ priv fn star_of(sections: [Section]) -> Star fails { NonFinite, RelateError } {
         if k - i > 1 {
             add_polygon(mut t, sections[i..k])?
         } else {
-            add_section(mut t, sections[i].side, sections[i].is_area, sections[i].before, sections[i].after)?
+            add_section(mut t, sections[i], sections[i])?
         }
         i = k
     }

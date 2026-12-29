@@ -16,8 +16,8 @@ priv fn is_rectangle(g: Geom) -> bool {
     true
 }
 
-/// Whether the rectangle `g` and the geometry `o` have a point in common. `index`: that of `o`, if it is prepared.
-priv fn rectangle_meets(g: Geom, o: Geom, index: Option<Index>) -> bool fails { NonFinite } {
+/// Whether the rectangle `g` and the geometry `o` have a point in common. `index` and `rays`: those of `o`, if it is prepared.
+priv fn rectangle_meets(g: Geom, o: Geom, index: Option<Index>, rays: Option<Slabs>) -> bool fails { NonFinite } {
     let b = g.elems[0].envelope
     if !rects_meet(b, o.elems[0].envelope) { return false }
     // From the envelopes alone: the element is inside, or it goes from side to side.
@@ -30,7 +30,7 @@ priv fn rectangle_meets(g: Geom, o: Geom, index: Option<Index>) -> bool fails { 
     for i in 0..o.elems.len() {
         if o.elems[i].kind != .Polygon || !rects_meet(b, o.elems[i].envelope) { continue }
         for k in 0..4 {
-            if locate_in_polygon(o, index, i, point_at(g, k))? != .Exterior { return true }
+            if locate_in_polygon(o, rays, i, point_at(g, k))? != .Exterior { return true }
         }
     }
     // An edge meets an edge.

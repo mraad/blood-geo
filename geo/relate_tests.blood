@@ -1,4 +1,4 @@
-/// Small known answers. `parity/run.sh` compares thousands of pairs with GEOS.
+/// Small known answers. `parity/exact.sh` judges thousands of pairs with exact arithmetic.
 namespace geo
 
 priv fn add(mut b: Builder, kind: Kind, rings: [Vec<f64>]) fails { Error } {
@@ -65,7 +65,7 @@ test "the same ring from another start is equal, and a bow tie has an answer" {
     assert a.intersects(tie)?
 }
 
-test "what GEOS can't answer is an error" {
+test "a point next to an empty line has an answer, and a bad pattern is an error" {
     let square = shape(.Polygon, [box_ring(0.0, 0.0, 2.0, 2.0)])?
     let far = shape(.Line, [[1.0, 1.0, std.f64.INFINITY, 1.0]])?
     let both = Builder.new()
@@ -75,7 +75,7 @@ test "what GEOS can't answer is an error" {
     both.end()?
     let mixed = Builder.finish(move both)?
     let empty = shape(.Point, [])?
-    assert (try empty.relate(mixed)) is .Err(geo.RelateError.EmptyMember)
+    assert empty.relate(mixed)? == "FFFFFF0F2"
     assert (try square.relates_as(square, "T*F**F**X")) is .Err(geo.RelateError.BadPattern)
     assert (try square.relates_as(square, "T*F")) is .Err(geo.RelateError.BadPattern)
     assert (try square.relate(far)) is .Err(geo.RelateError.NonFinite)
@@ -212,4 +212,77 @@ test "a join finds the pairs that a test of every pair finds" {
     assert join(zones, lines) { i, j => zones[i].intersects(lines[j])? }? == want
     let none: Vec<Geom> = []
     assert join(none, lines) { _, _ => true }.is_empty()
+}
+
+// GEOS 3.15.1 gives F01FF0102 for the first pair, because it rounds the crossing to an end of the first line.
+test "edges that almost touch, and extreme coordinates, have exact answers" {
+    let t = 1.0f64 / 3.0
+    let steep = shape(.Line, [[2.0 * t, 2.0 * t, t, 0.0]])?
+    let flat = shape(.Line, [[0.0, t, 0.5, t]])?
+    assert steep.relate(flat)? == "0F1FF0102"
+    // Products of these coordinates underflow, and in the last pair the range is too wide to scale.
+    let up = shape(.Line, [[0.0, 0.0, 3e-170, 3e-170]])?
+    let down = shape(.Line, [[0.0, 2e-170, 2e-170, 0.0]])?
+    let wide = shape(.Line, [[0.0, 0.0, 3e-170, 3e-170, 1e200, 0.0]])?
+    assert up.relate(down)? == "0F1FF0102" && wide.relate(down)? == "0F1FF0102"
+}
+
+test "a crossing at the smallest numbers has an error" {
+    let s = crossing_spot(
+        Point { x: 1.1019260524083996, y: 5e-324 },
+        Point { x: -1.9855411470877776e+60, y: 1.16339335379484e-301 },
+        Point { x: -4.592294162863363e-61, y: -2.3029632509167185e+60 },
+        Point { x: -25.158746738476793, y: 8.91043941204013e-302 },
+    )
+    assert s.near.y < 1e-300 && s.error.y > 0.0
+}
+
+test "a closed line before an open one doesn't hide the end of the open one" {
+    let lines = Builder.new()
+    lines.begin(.MultiLine)?
+    add(mut lines, .Line, [[4.0, 4.0, 2.0, 4.0, 2.0, 0.0, 4.0, 4.0]])?
+    add(mut lines, .Line, [[4.0, 0.0, 3.0, 0.0, 1.0, 0.0]])?
+    lines.end()?
+    assert Builder.finish(move lines)?.relate(shape(.Point, [[6.0, 4.0]])?)? == "FF1FF00F2"
+}
+
+/// 100 small squares that overlap, all in `0 0, 11 11`.
+priv fn many_squares() -> Geom fails { Error } {
+    let b = Builder.new()
+    b.begin(.Collection)?
+    for i in 0..10 {
+        for j in 0..10 {
+            let x = i.to_f64() + 0.5 * (j % 2).to_f64()
+            add(mut b, .Polygon, [box_ring(x, j.to_f64(), x + 1.25, j.to_f64() + 1.25)])?
+        }
+    }
+    b.end()?
+    Builder.finish(move b)?
+}
+
+/// A square ring with 100 points on each side.
+priv fn long_ring(x0: f64, y0: f64, size: f64) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for side in 0..4 {
+        for i in 0..100 {
+            let t = size * i.to_f64() / 100.0
+            out.push(x0 + (if side == 0 { t } else if side == 1 { size } else if side == 2 { size - t } else { 0.0 }))
+            out.push(y0 + (if side == 0 { 0.0 } else if side == 1 { t } else if side == 2 { size } else { size - t }))
+        }
+    }
+    out.push(x0)
+    out.push(y0)
+    out
+}
+
+// With so many points, `has_many_points` is true.
+test "a large collection of polygons that overlap" {
+    let squares = many_squares()?
+    let around = shape(.Polygon, [long_ring(-10.0, -10.0, 40.0)])?
+    let in_hole = shape(.Polygon, [long_ring(-10.0, -10.0, 40.0), long_ring(-1.0, -1.0, 16.0)])?
+    // One square covers this hole.
+    let small_hole = shape(.Polygon, [long_ring(-10.0, -10.0, 40.0), long_ring(5.1, 5.1, 0.5)])?
+    assert squares.relate(around)? == "2FF1FF212" && around.relate(squares)? == "212FF1FF2"
+    assert squares.relate(in_hole)? == "FF2FF1212" && in_hole.relate(squares)? == "FF2FF1212"
+    assert squares.relate(small_hole)? == "2121FF212" && squares.prepare().relate(small_hole)? == "2121FF212"
 }

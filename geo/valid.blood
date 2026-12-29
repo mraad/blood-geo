@@ -1,4 +1,4 @@
-/// Whether a geometry is valid by the OGC rules, with the results of `GEOSisValid`. The rules are those of IsValidOp and
+/// Whether a geometry is valid by the OGC rules, by exact signs, where `GEOSisValid` rounds. The rules are those of IsValidOp and
 /// PolygonTopologyAnalyzer in JTS (LICENSE-JTS.txt).
 namespace geo
 
