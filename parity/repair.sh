@@ -42,7 +42,7 @@ grep -hvE '^(valid|repair) ' $T/*.log | cut -c1-600 | head -40 || true
 awk '/^valid [0-9]/ { s += $4; b += $6 } END { printf "is_valid: %d as in GEOS, %d different\n", s, b }' $T/*.log
 awk '/^repair [0-9]/ { m = split($0, p, /[:,] /); for (i = 2; i < m; i++) { c = p[i]; sub(/ .*/, "", c); w = p[i]; sub(/^[0-9]+ /, "", w); if (!(w in t)) name[++k] = w; t[w] += c } }
 	END { printf "repair:"; for (i = 1; i <= k; i++) printf " %d %s%s", t[name[i]], name[i], (i < k ? "," : "\n") }' $T/*.log
-[ "$(cat $T/*.log | grep -c '^repair [0-9]')" = $((COUNT / 3 / BLOCK * 3 + 1)) ] || rc=1
+for k in valid repair; do [ "$(cat $T/*.log | grep -c "^$k [0-9]")" = $((COUNT / 3 / BLOCK * 3 + 1)) ] || { echo "FAILED: a block without a result of '$k'"; rc=1; }; done
 ! grep -q '^FAILED' $T/*.log || rc=1
 [ $rc = 0 ] && echo "repair: ok" || echo "repair: FAILED"
 exit $rc

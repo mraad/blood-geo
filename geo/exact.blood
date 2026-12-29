@@ -215,7 +215,8 @@ priv fn crossing_spot(a: Point, b: Point, c: Point, d: Point) -> Spot {
     let pw = (a.x * b.y).abs() + (b.x * a.y).abs()
     let qw = (c.x * d.y).abs() + (d.x * c.y).abs()
     let k = 1e-28 / w
-    let underflow = 1e-280 * (1.0 + px.abs() + py.abs() + qx.abs() + qy.abs()) / w
+    // 1e-320: the smallest numbers are 5e-324 apart, so there the other terms can become zero.
+    let underflow = 1e-280 * (1.0 + px.abs() + py.abs() + qx.abs() + qy.abs()) / w + 1e-320
     let ex = k * (py.abs() * qw + qy.abs() * pw + s.near.x.abs() * sum) + 3e-16 * s.near.x.abs() + underflow
     let ey = k * (qx.abs() * pw + px.abs() * qw + s.near.y.abs() * sum) + 3e-16 * s.near.y.abs() + underflow
     if ex < 1e200 && ey < 1e200 { s.error = Point { x: ex, y: ey } }

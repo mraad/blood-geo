@@ -37,7 +37,7 @@ if [ $failed = 0 ]; then say B "ok: $CASES cases, each difference from GEOS is e
 # The comparison itself: one flipped bit has to be found.
 if [ -f target/shard0.smoke ]; then
 	python3 - <<'P'
-b = bytearray(open('target/shard0.smoke', 'rb').read()); b[len(b) // 2] ^= 1
+b = bytearray(open('target/shard0.smoke', 'rb').read()); b[len(b) // 128 * 64] ^= 1  # the sign of a case
 open('target/flipped', 'wb').write(b)
 P
 	if python3 -I parity/signs.py target/shard0.cases target/flipped target/shard0.geos > /dev/null; then say B "FAIL: a flipped bit was not found"; else say B "ok: a flipped bit is found"; fi

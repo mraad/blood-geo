@@ -13,9 +13,12 @@ python3 -I parity/exact.py test
 blood build parity.main -o $T/ours
 
 judge() { # NAME FROM COUNT [PROGRAM]: a block of `gen`, or of the test files
+	set -o pipefail
 	local f=$T/$1.$2 program=${4:-$T/ours}
-	if [ "$1" = suite ]; then awk -v k="$2" 'NR % 40 == k' $T/suite.txt | $ORACLE read > "$f.cases" 2> /dev/null
-	else $ORACLE gen "$SEED" "$2" "$3" "$1" > "$f.cases"; fi
+	{
+		if [ "$1" = suite ]; then awk -v k="$2" 'NR % 40 == k' $T/suite.txt | $ORACLE read > "$f.cases" 2> /dev/null
+		else $ORACLE gen "$SEED" "$2" "$3" "$1" > "$f.cases"; fi
+	} || { echo "FAILED to read $1 $2" > "$f.log"; return 0; }
 	python3 -I parity/exact.py judge "$f.cases" "$program" > "$f.log" 2>&1 || echo "FAILED $1 $2" >> "$f.log"
 	{ "$program" valid < "$f.cases" > "$f.valid" && python3 -I parity/exact.py judge-valid "$f.cases" "$f.valid"; } >> "$f.log" 2>&1 ||
 		echo "FAILED validity $1 $2" >> "$f.log"
@@ -28,7 +31,7 @@ total() {
 }
 export -f judge
 # The judge itself: it has to find changed answers, and the total has to count them.
-printf '#!/bin/sh\n%s "$@" | LC_ALL=C tr "\\000\\001" "\\001\\000"\n' "$PWD/$T/ours" > $T/planted
+printf '#!/bin/sh\n"%s" "$@" | LC_ALL=C tr "\\000\\001" "\\001\\000"\n' "$PWD/$T/ours" > $T/planted
 chmod +x $T/planted
 judge plain 0 100 $T/planted
 planted=$(total) && { echo "FAILED: planted errors were not found"; exit 1; }
