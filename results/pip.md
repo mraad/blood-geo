@@ -10,7 +10,8 @@ these 3,253,750 pairs. The times are in ms, without reading the files. Medians o
 
 | | 1 thread | 10 threads | 20 threads |
 |---|---:|---:|---:|
-| Blood | 1402 | 1277 | 1252 |
+| **Blood, with the faster index (below)** | **801** | **669** | **691** |
+| Blood, first run | 1402 | 1277 | 1252 |
 | Zen C | 1638 | 1144 | 1166 |
 | GEOS, a geometry for each point | 1426 | 912 | 912 |
 | GEOS, coordinates (`GEOSPreparedIntersectsXY`) | 1146 | 863 | 904 |
@@ -23,19 +24,41 @@ The parts, with 1 thread:
 
 | | Index of the points | Points in each box | Prepare | Test |
 |---|---:|---:|---:|---:|
-| Blood | 949 | 127 | 59 | 253 |
+| **Blood, with the faster index** | 366 | 109 | 59 | 254 |
+| Blood, first run | 949 | 127 | 59 | 253 |
 | Zen C | 841 | 31 | 117 | 631 |
 | GEOS, geometries | 682 | 23 | 56 | 656 |
 | GEOS, coordinates | 683 | 21 | 54 | 378 |
 | GDAL | 423 to 425 | 126 to 129 | 22 | 834 to 840 |
 
 - The test in Blood is the fastest. With 1 thread it takes 0.39 times as long as GEOS with geometries, and 0.67 times as long as GEOS with coordinates.
-- **In total GEOS is the fastest here**, because `Boxes.of` takes 1.4 times as long as the index of GEOS, and `Boxes.near` also sorts its result.
+- In the first run GEOS was the fastest in total, because `Boxes.of` takes 1.4 times as long as the index of GEOS, and `Boxes.near` also sorts its result.
 - Only the test uses the threads, so more of them help little.
 - GDAL uses GEOS for the test. GEOS makes its own index at the second question, so for GDAL that is a part of the test and not of "Prepare".
+
+## The faster index
+
+`Boxes.of` had the sort of GEOS, step by step, on each level of its tree. Some results of the predicates depend on that order, but those of `Boxes` don't:
+`near` sorts them. So `Boxes` now has a tree of its own (`search_tree` in `geo/tree.blood`): a radix sort of the leaves, by x and then by y in slices, and no
+sort for the levels above. The index takes 0.39 times as long as before, and Blood is now faster than GEOS and Zen C in this test, with each number of threads.
+
+| Items in the list | Index before, in µs | After | Search before, in ns | After |
+|---:|---:|---:|---:|---:|
+| 100,000 points | 9779 | 3683 | 226 | 201 |
+| 10,000 points | 683 | 290 | 144 | 132 |
+| 1,000 points | 26.4 | 28.1 | same method | |
+| 10 points | 0.20 | 0.22 | same method | |
+
+A list with fewer than 2,000 items keeps the old method, because there the radix sort takes longer. The join of 20,000 points and 2,500 zones takes 5.5 ms and
+took 5.9 ms. The predicates have the same speed: 0.995 times the time before, the mean of 39 rows with 10, 100 and 1,000 vertices.
+
+Checked after the change, on an Apple M4 Max with seed 281: 31,064 pairs and 90,023 shapes against exact arithmetic, 0 wrong. A new unit test compares `near` with a
+test of every envelope, also for NaN, infinite and very large coordinates.
+
+## Answers
 
 The answers: 1,715,217 points are in one polygon, 3,284,783 are in none, and none is in two. All programs gave the same polygon for each point, with each
 number of threads. The time zone and the polygon are those of the labels for all points.
 
 These times come from programs with a clock around each part, which aren't in this repository. [`examples/pip`](../examples/pip/main.blood) is the same method
-without the clocks: 1409 ms with 1 thread and 1264 ms with 10 (medians of 3 runs), and the same answers. On a Mac it used 7.0 GB of memory, with the files.
+without the clocks. In the first run it took 1409 ms with 1 thread and 1264 ms with 10 (medians of 3 runs), with the same answers. On a Mac it used 7.0 GB of memory, with the files.

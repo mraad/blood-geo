@@ -63,7 +63,7 @@ Time for one pair of shapes with 100 vertices on the M4 Max, one thread, in µs:
 | Is a point in a polygon? | 0.071 | 0.133 | 0.344 | 0.076 |
 
 - `geo.join` finds the zone of 20,000 points among 2,500 zones in 4.8 ms. A test of every pair takes 361 ms.
-- On real map data, 5,000,000 points and 27,742 polygons, one thread takes 1.40 s on the GB10. GEOS takes 1.15 to 1.43 s: its test is slower, but its index is faster ([results/pip.md](results/pip.md)).
+- On real map data, 5,000,000 points and 27,742 polygons, one thread takes 0.80 s on the GB10, and GEOS 1.15 to 1.43 s ([results/pip.md](results/pip.md)).
 - Blood isn't always the fastest: Zen C wins about a third of the rows, most of them with 10 vertices. Zen C doesn't have the latest improvements of this library.
 - Blood uses the most memory, 1.1 to 2.7 times that of Zen C and GEOS.
 - [docs/known.md](docs/known.md) lists why GEOS is wrong in some pairs.
