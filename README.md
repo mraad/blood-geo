@@ -8,7 +8,7 @@ The judge is exact arithmetic: for valid shapes `blood-geo` gives the exact answ
 **[Open the interactive explainer](https://claude.ai/artifact/7co4k6iGbKkXq95zqMmhhA)**: choose a shape and see how it relates to the park, move a ray through a
 polygon, and compare the times on four processors. The same page is in this repository as [`docs/index.html`](docs/index.html).
 
-> **This is an experiment.** Don't use it in a product. Blood is pre-alpha, and the library works with version 0.0.25.
+> **This is an experiment.** Don't use it in a product. Blood is pre-alpha, and the library works with version 0.0.26.
 
 **Contents:** [What it does](#what-it-does) · [Results](#results) · [Start](#start) · [Project layout](#project-layout) · [Run the comparisons](#run-the-comparisons) · [Limits](#limits) · [Documentation](#documentation) · [License](#license)
 
@@ -71,7 +71,7 @@ Time for one pair of shapes with 100 vertices on the M4 Max, one thread, in µs:
 
 ## Start
 
-You need Blood 0.0.25 in `~/.local/blood` and Clang 16 or later. The library and the examples don't need GEOS.
+You need Blood 0.0.26 in `~/.local/blood` and Clang 16 or later. The library and the examples don't need GEOS.
 
 ```sh
 git clone https://github.com/mraad/blood-geo.git
@@ -119,7 +119,7 @@ They need GEOS 3.15.1, and [zenc-geo](https://github.com/mraad/zenc-geo) (with t
 - 2D only. It doesn't make an intersection or a buffer.
 - The speed of `is_valid` and `repair` isn't compared with GEOS.
 - The test shapes are synthetic, or come from the test files of GEOS and JTS. Real map data isn't measured.
-- On Windows, the GEOS and JTS test files weren't run.
+- On Windows, the exact judge wasn't run. The answers there have the same bits as on the Mac.
 
 ## Documentation
 
@@ -127,7 +127,7 @@ They need GEOS 3.15.1, and [zenc-geo](https://github.com/mraad/zenc-geo) (with t
 - [Benchmarks](docs/benchmarks.md): all times on four processors
 - [Known GEOS cases](docs/known.md): where GEOS is wrong or crashes, and what `geo` does
 - [Notes about Blood](docs/blood-notes.md): what we learned about the language
-- Reports: [smoke test](results/smoke.md), phases [1](results/phase1.md), [2](results/phase2.md), [3](results/phase3.md), [4](results/phase4.md), [5](results/phase5.md), [6](results/phase6.md), [geo 0.1.1](results/geo-0.1.1.md), [validity and repair](results/repair.md), and [exact answers](results/exact.md)
+- Reports: [smoke test](results/smoke.md), phases [1](results/phase1.md), [2](results/phase2.md), [3](results/phase3.md), [4](results/phase4.md), [5](results/phase5.md), [6](results/phase6.md), [geo 0.1.1](results/geo-0.1.1.md), [validity and repair](results/repair.md), [exact answers](results/exact.md), and [Blood 0.0.26](results/blood-0.0.26.md)
 
 Related projects: [zenc-geo](https://github.com/mraad/zenc-geo), [rattle-geo](https://github.com/mraad/rattle-geo) and [hare-geo](https://github.com/mraad/hare-geo).
 
