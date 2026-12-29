@@ -10,3 +10,4 @@
 - [x] Phase 6: less work per call, a join and `contains_point` (`results/phase6.md`)
 - [x] `docs/index.html` as a private Artifact: https://claude.ai/artifact/7co4k6iGbKkXq95zqMmhhA
 - [x] Public repository
+- [x] `geo` 0.1.1: segment pairs with separate boxes are left out sooner. Compared and measured on four machines (`results/geo-0.1.1.md`)

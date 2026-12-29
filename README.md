@@ -71,6 +71,8 @@ examples/run.sh                 # builds the examples and checks their output
 ~/.local/blood/blood test geo   # the unit tests
 ```
 
+The latest version of the library is 0.1.1. `git checkout v0.1.1` selects it. [What 0.1.1 gained](docs/benchmarks.md#what-011-gained) has its times.
+
 [docs/guide.md](docs/guide.md) shows how to use the library in your own package.
 
 ## Project layout
