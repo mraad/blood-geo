@@ -132,7 +132,7 @@ The method is RelateNG by Martin Davis, as in JTS and GEOS. Each step can decide
    crossings. If the usual arithmetic can't tell the side of an edge, arithmetic with twice the digits does.
 4. **Edges.** Edges are grouped into chains that go in one direction, so the envelope of any part of a chain is that of its two ends. A tree over
    the chains finds the pairs that can meet. A chain is near the next one, so the tree needs no sort, except where GEOS's order
-   changes the result (coordinates that are infinite, NaN or extreme).
+   changes the result (coordinates that are infinite, NaN or extreme). Two edges with boxes that don't meet are left out before the exact test.
 5. **Nodes.** Where edges meet, they are sorted by angle, and the areas between them give the last cells of the matrix.
 
 For `relate` of two polygons, most cells are soon at their highest value. A later node then only counts if the two boundaries can share a line there.
