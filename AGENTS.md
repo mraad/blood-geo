@@ -22,6 +22,7 @@ export PATH=$HOME/.local/blood:$PATH
 blood check --all-errors && blood lint && blood test geo   # seconds; after every change
 examples/run.sh                                            # after a change of the API
 parity/run.sh && parity/relate.sh 200000 SEED              # before a commit that changes geo/; use a new SEED
+parity/repair.sh 90000 SEED                                # after relate.sh: validity and repair
 TIMES=0 ./smoke.sh                                         # after a change in robust.blood; it empties target/
 ./bench.sh 2 3                                             # on a quiet Mac
 python3 docs/src/mk.py                                     # writes docs/index.html and docs/benchmarks.md; edit docs/src/, not the output

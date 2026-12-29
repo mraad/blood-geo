@@ -1,0 +1,77 @@
+/// Small known answers for `fits`, `is_valid` and `repair`. `parity/repair.sh` compares random shapes with GEOS.
+namespace geo
+
+priv fn park() -> Vec<f64> { box_ring(0.0, 0.0, 9.0, 9.0) }
+
+priv fn bow_tie() -> Vec<f64> { [0.0, 0.0, 2.0, 2.0, 2.0, 0.0, 0.0, 2.0, 0.0, 0.0] }
+
+test "a geometry fits in limits, but not with an infinity" {
+    let degrees = Rect { x0: -180.0, y0: -90.0, x1: 180.0, y1: 90.0 }
+    assert shape(.Point, [[180.0, -90.0]])?.fits(degrees)
+    assert !shape(.Point, [[181.0, 0.0]])?.fits(degrees)
+    assert !shape(.Line, [[0.0, 0.0, std.f64.NAN, 1.0]])?.fits(degrees)
+    assert shape(.Polygon, [])?.fits(degrees)
+}
+
+test "the rules of a valid polygon" {
+    assert shape(.Polygon, [park(), box_ring(3.0, 3.0, 6.0, 6.0)])?.is_valid()?
+    assert !shape(.Polygon, [bow_tie()])?.is_valid()?
+    // A hole outside
+    assert !shape(.Polygon, [park(), box_ring(10.0, 0.0, 11.0, 1.0)])?.is_valid()?
+    // A hole in a hole
+    assert !shape(.Polygon, [park(), box_ring(1.0, 1.0, 8.0, 8.0), box_ring(3.0, 3.0, 6.0, 6.0)])?.is_valid()?
+    // A hole can touch the shell once. Two touches cut the interior.
+    assert shape(.Polygon, [park(), [0.0, 4.0, 4.0, 2.0, 4.0, 6.0, 0.0, 4.0]])?.is_valid()?
+    assert !shape(.Polygon, [park(), [0.0, 4.0, 4.0, 2.0, 9.0, 4.0, 4.0, 6.0, 0.0, 4.0]])?.is_valid()?
+    assert !shape(.Line, [[1.0, 1.0, 1.0, 1.0]])?.is_valid()?
+    assert shape(.Collection, [])?.is_valid()?
+}
+
+test "a valid geometry comes back as it is" {
+    let g = shape(.Polygon, [park(), box_ring(3.0, 3.0, 6.0, 6.0)])?
+    let same = g.repair()?
+    assert same.xs == g.xs && same.ys == g.ys && same.rings.len() == 2 && same.elems.len() == 1
+}
+
+test "a bow tie becomes two triangles" {
+    let g = shape(.Polygon, [bow_tie()])?.repair()?
+    assert g.is_valid()?
+    assert g.elems[0].kind == .MultiPolygon && g.elems.len() == 3
+    assert g.contains(shape(.Point, [[0.2, 1.0]])?)? && !g.intersects(shape(.Point, [[1.0, 0.5]])?)?
+}
+
+test "holes: over the edge, outside, and outside at the end of a spike" {
+    let bitten = shape(.Polygon, [box_ring(0.0, 0.0, 4.0, 4.0), box_ring(2.0, 2.0, 6.0, 6.0)])?.repair()?
+    assert bitten.is_valid()? && !bitten.intersects(shape(.Point, [[3.0, 3.0]])?)? && bitten.intersects(shape(.Point, [[1.0, 3.0]])?)?
+    let two = shape(.Polygon, [box_ring(0.0, 0.0, 4.0, 4.0), box_ring(6.0, 6.0, 8.0, 8.0)])?.repair()?
+    assert two.elems[0].kind == .MultiPolygon && two.contains(shape(.Point, [[7.0, 7.0]])?)?
+    // The rings meet in (2, 2), where neither has a width: the hole is outside the shell, as in GEOS.
+    let shell: Vec<f64> = [2.0, 2.0, 2.0, 3.0, 1.0, 1.0, 2.0, 3.0, 3.0, 1.0, 2.0, 2.0]
+    let hole: Vec<f64> = [2.0, 2.0, 2.0, 1.0, 0.0, 1.0, 0.0, 3.0, 2.0, 1.0, 2.0, 2.0]
+    assert shape(.Polygon, [shell, hole])?.repair()?.contains(shape(.Point, [[0.5, 1.5]])?)?
+}
+
+test "parts without area, and points that aren't finite, are left out" {
+    let flat = shape(.Polygon, [[0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 0.0, 0.0]])?.repair()?
+    assert flat.elems[0].kind == .Polygon && flat.elems[0].is_empty
+    assert shape(.Line, [[1.0, 1.0, 1.0, 1.0]])?.repair()?.elems[0].is_empty
+    let line = shape(.Line, [[0.0, 0.0, std.f64.NAN, 1.0, 2.0, 2.0]])?.repair()?
+    assert line.xs.len() == 2 && line.is_finite
+    let ring = shape(.LinearRing, [bow_tie()])?.repair()?
+    assert ring.elems[0].kind == .Line
+}
+
+test "the parts of a multipolygon are joined" {
+    let b = Builder.new()
+    b.begin(.MultiPolygon)?
+    add(mut b, .Polygon, [box_ring(0.0, 0.0, 2.0, 2.0)])?
+    add(mut b, .Polygon, [box_ring(1.0, 0.0, 3.0, 2.0)])?
+    b.end()?
+    let g = Builder.finish(move b)?.repair()?
+    assert g.elems[0].kind == .Polygon && g.equals(shape(.Polygon, [box_ring(0.0, 0.0, 3.0, 2.0)])?)?
+}
+
+test "extreme numbers are refused" {
+    let g = shape(.Polygon, [[0.0, 0.0, 1e155, 1e155, 1e155, 0.0, 0.0, 1e155, 0.0, 0.0]])?
+    assert (try g.repair()) is .Err(.OutOfRange)
+}

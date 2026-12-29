@@ -85,12 +85,14 @@ priv fn build(b: [u8], mut at: u64, mut to: geo.Builder) fails { geo.Error } {
     to.end()?
 }
 
-priv fn prepared_at(b: [u8], from: u64) -> geo.Prepared fails { geo.Error } {
+priv fn geom_at(b: [u8], from: u64) -> geo.Geom fails { geo.Error } {
     let at = from
     let to = geo.Builder.new()
     build(b, mut at, mut to)?
-    geo.Geom.prepare(geo.Builder.finish(move to)?)
+    geo.Builder.finish(move to)?
 }
+
+priv fn prepared_at(b: [u8], from: u64) -> geo.Prepared fails { geo.Error } { geo.Geom.prepare(geom_at(b, from)?) }
 
 priv fn ask(a: geo.Geom, b: geo.Geom, k: u64) -> bool fails { geo.RelateError } {
     match k {
@@ -176,6 +178,67 @@ priv fn relate_all(b: [u8], mut out: std.bytes.Bytes) fails { BadInput } {
                     ERROR
                 }
                 out.push_u32_le(r)
+            }
+        }
+    }
+}
+
+/// `parity valid < cases`: two words for each case, 1 if the geometry is valid, 0 if not, or 2 if it can't be built.
+priv fn valid_all(b: [u8], mut out: std.bytes.Bytes) fails { BadInput } {
+    let at: u64 = 0
+    while at < b.len() {
+        let _ = next_word(b, mut at)?
+        for _ in 0..2u64 {
+            let from = at
+            skip(b, mut at)?
+            out.push_u32_le(if (try geom_at(b, from)) is .Ok(g) { code_of(try g.is_valid()) } else { ERROR })
+        }
+    }
+}
+
+priv fn push_geometry(g: geo.Geom, i: u64, mut out: std.bytes.Bytes) {
+    let e = g.elems()[i]
+    out.push_u64_le(kind_code(e.kind))
+    if e.kind.is_container() {
+        out.push_u64_le(member_count(g.elems(), i))
+        let k = i + 1
+        while k < e.end {
+            push_geometry(g, k, mut out)
+            k = g.elems()[k].end
+        }
+        return
+    }
+    out.push_u64_le(e.ring_count)
+    for r in g.rings()[e.first_ring..e.first_ring + e.ring_count] {
+        out.push_u64_le(r.count)
+        for v in r.first..r.first + r.count {
+            out.push_u64_le(g.xs()[v].to_bits())
+            out.push_u64_le(g.ys()[v].to_bits())
+        }
+    }
+}
+
+/// `parity repair < cases`: for each geometry a word, and then the repaired geometry if the word is 0. `repair.c` has the other codes.
+priv fn repair_all(b: [u8], mut out: std.bytes.Bytes) fails { BadInput } {
+    let at: u64 = 0
+    while at < b.len() {
+        let _ = next_word(b, mut at)?
+        for _ in 0..2u64 {
+            let from = at
+            skip(b, mut at)?
+            let .Ok(g) = try geom_at(b, from) else {
+                out.push_u64_le(3)
+                continue
+            }
+            match try g.repair() {
+                .Ok(fixed) => {
+                    out.push_u64_le(0)
+                    push_geometry(fixed, 0, mut out)
+                }
+                .Err(e) => out.push_u64_le(match e {
+                    .OutOfRange => 1,
+                    .Unsettled => 2,
+                }),
             }
         }
     }

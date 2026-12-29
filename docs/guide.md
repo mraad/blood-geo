@@ -2,7 +2,7 @@
 
 How to use `geo`, and how it works. All code here is also in [`examples/`](../examples), which `examples/run.sh` builds and checks.
 
-**Contents:** [Start](#start) · [Make a geometry](#make-a-geometry) · [Ask a question](#ask-a-question) · [Read the matrix](#read-the-matrix) · [Prepare](#prepare) · [Join](#join) · [Threads](#threads) · [Errors](#errors) · [How it works](#how-it-works) · [Limits](#limits)
+**Contents:** [Start](#start) · [Make a geometry](#make-a-geometry) · [Ask a question](#ask-a-question) · [Read the matrix](#read-the-matrix) · [Prepare](#prepare) · [Join](#join) · [Threads](#threads) · [Check and repair](#check-and-repair) · [Errors](#errors) · [How it works](#how-it-works) · [Limits](#limits)
 
 ## Start
 
@@ -112,6 +112,31 @@ let answers = std.tasks.par_map_dynamic(points, 256) { p => try zone.contains(p)
 Each answer is a `Result`. The order is that of the input. 256 is the number of items that a thread takes at once: use fewer for large
 geometries.
 
+## Check and repair
+
+No other call checks or repairs a geometry. Do it yourself, for example after you read your data:
+
+```blood
+let degrees = geo.Rect { x0: -180.0, y0: -90.0, x1: 180.0, y1: 90.0 }
+if !parcel.fits(degrees) { .. }                       // a coordinate is outside the limits, NaN or infinite
+let good = if parcel.is_valid()? { parcel } else { parcel.repair()? }
+```
+
+| Call | Result |
+|---|---|
+| `g.fits(limits)` | Whether all coordinates are finite and in `limits`. It takes no time |
+| `g.is_valid()` | The answer of `GEOSisValid` |
+| `g.repair()` | A valid geometry. A valid `g` comes back as it is |
+
+`repair` uses the rules of the "structure" method of `GEOSMakeValid`:
+
+- A ring covers the area that it goes around. A bow tie becomes two triangles.
+- A hole is taken out of its shell. A hole outside its shell becomes a polygon.
+- The parts of a multipolygon are joined.
+- Points with a NaN or an infinity, and parts of an area without a width, are left out.
+
+A repair changes the geometry, so it can change answers. Look at what you get before you use it.
+
 ## Errors
 
 | Error | Cause |
@@ -121,6 +146,8 @@ geometries.
 | `RelateError.BadPattern` | The pattern doesn't have 9 symbols from `TF*012` |
 | `RelateError.EmptyMember` | A case where GEOS 3.15.1 crashes ([known.md](known.md)) |
 | `RelateError.Degenerate` | An edge without a direction, or a node without edges |
+| `RepairError.OutOfRange` | The geometry isn't valid, and a coordinate other than 0 is below 1e-50 or above 1e50 without its sign |
+| `RepairError.Unsettled` | Rounding makes the edges cross again after each cut. It is very rare |
 
 ## How it works
 
@@ -142,6 +169,9 @@ There is no graph of the whole geometry, so invalid input is no problem.
 `Geom.prepare` keeps the work for one geometry: its chains and their tree, a table of its vertices, and its polygon edges sorted into
 slabs by height. A ray then looks only at the edges at its height.
 
+`repair` cuts all edges where they meet, and sorts the edges around each point. A walk over the faces between the edges keeps count of how
+often each ring goes around a face. That count tells which faces are in the area, and their edges make the new rings.
+
 ### Why the answers equal those of GEOS
 
 - The formulas and their order are those of GEOS, and Blood never fuses a multiplication with an addition.
@@ -150,8 +180,11 @@ slabs by height. A ray then looks only at the edges at its height.
 
 `parity/relate.sh` tests this. For each pair it compares 42 answers, plain and prepared, with GEOS.
 
+`is_valid` has the same promise, and `parity/repair.sh` tests it. A repair doesn't have the points of GEOS in the same order. The test asks for
+a result that is valid for GEOS and covers the same area, within 1e-11 of the largest coordinate. [known.md](known.md#repair) has the differences.
+
 ## Limits
 
 - 2D only. No Z, M, SRID or curves, and only little-endian WKB.
-- No intersection, union or buffer. `geo` answers questions, and makes no new geometry.
+- No intersection, union or buffer. Only `repair` makes a new geometry.
 - Blood is pre-alpha. This project works with version 0.0.25, and another version can break it.

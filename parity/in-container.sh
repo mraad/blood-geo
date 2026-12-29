@@ -18,5 +18,6 @@ done
 parity/run.sh 5000000 "$2" > target/run.log 2>&1 || rc=1
 tail -1 target/run.log
 parity/relate.sh "$1" "$2" || rc=1
+parity/repair.sh "$1" "$2" || rc=1
 [ $rc = 0 ] && echo "linux: ok" || echo "linux: FAILED"
 exit $rc

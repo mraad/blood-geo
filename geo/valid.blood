@@ -1,0 +1,316 @@
+/// Whether a geometry is valid by the OGC rules, with the results of `GEOSisValid`. The rules are those of IsValidOp and
+/// PolygonTopologyAnalyzer in JTS (LICENSE-JTS.txt).
+namespace geo
+
+/// Whether all coordinates are finite and lie in `limits`, for example those of a spatial reference. An empty geometry fits.
+/// This takes no time: the envelope is known.
+pub fn Geom.fits(g: Geom, limits: Rect) -> bool {
+    g.is_finite && (g.elems[0].is_empty || rect_covers(limits, g.elems[0].envelope))
+}
+
+/// A ring that meets another ring of its polygon in a point.
+@derive(Copy)
+priv struct RingTouch { priv elem: u64, priv at: Point, priv path: u64 }
+
+/// The touches, two for each contact.
+///
+/// With `is_exact` the search has the steps of GEOS, because an error in a later step can replace the answer. A wrong contact, or two
+/// rings that touch in two points, makes GEOS done: from there it takes only the first pair of each chain.
+priv struct Touches { priv list: Vec<RingTouch>, priv is_exact: bool, priv is_done: bool, priv is_wrong: bool }
+
+/// Whether `g` is valid. An empty geometry is valid, and one with a NaN or an infinity isn't.
+pub fn Geom.is_valid(g: Geom) -> bool fails { RelateError } {
+    try { is_valid_or_throw(g)? } catch {
+        NonFinite {} => fail RelateError.NonFinite,
+        _ => ?,
+    }
+}
+
+/// One member after the other, as in GEOS: an error in one comes before the answer of the next.
+priv fn is_valid_or_throw(g: Geom) -> bool fails { NonFinite, RelateError } {
+    for i in 0..g.elems.len() {
+        let kind = g.elems[i].kind
+        if g.elems[i].is_empty || !(kind == .Point || is_line(kind) || is_polygonal(g, i)) { continue }
+        for e in g.elems[i..g.elems[i].end] {
+            for r in g.rings[e.first_ring..e.first_ring + e.ring_count] {
+                if r.count == 0 { continue }
+                if !g.is_finite {
+                    for v in r.first..r.first + r.count {
+                        if !g.xs[v].is_finite() || !g.ys[v].is_finite() { return false }
+                    }
+                }
+                let least_count: u64 = if kind == .Point { 1 } else if kind == .Line { 2 } else { 4 }
+                if !has_distinct(g, r, least_count) { return false }
+            }
+        }
+        if kind == .Point || kind == .Line { continue }
+        let touches = Touches { list: [], is_exact: !g.is_moderate, is_done: false, is_wrong: false }
+        if !are_rings_apart(mut touches, g, i)? { return false }
+        if kind == .LinearRing { continue }
+        let polygons = [k for k in i..g.elems[i].end if g.elems[k].kind == .Polygon]
+        for k in polygons { if !are_holes_in_shell(g, k)? { return false } }
+        for k in polygons { if has_nested_holes(g, k)? { return false } }
+        if has_nested_shells(g, i)? || !is_interior_whole(mut touches.list) { return false }
+    }
+    true
+}
+
+/// Whether the ring or line has `n` vertices, where equal neighbours count once.
+priv fn has_distinct(g: Geom, r: Ring, n: u64) -> bool {
+    let found: u64 = 1
+    for i in r.first + 1..r.first + r.count {
+        if found >= n { return true }
+        if !same(point_at(g, i), point_at(g, i - 1)) { found += 1 }
+    }
+    found >= n
+}
+
+/// The rings of element `i` and its members, in their own direction.
+priv fn rings_of(g: Geom, i: u64) -> Edges {
+    let e = no_edges(0)
+    let box = g.elems[i].envelope
+    for k in i..g.elems[i].end {
+        for r in g.elems[k].first_ring..g.elems[k].first_ring + g.elems[k].ring_count {
+            let ring = g.rings[r]
+            if ring.count == 0 { continue }
+            let first = e.points.len()
+            for v in ring.first..ring.first + ring.count {
+                let q = point_at(g, v)
+                if e.points.len() == first || !same(q, e.points[e.points.len() - 1]) { e.points.push(q) }
+            }
+            e.paths.push(Path {
+                first,
+                count: e.points.len() - first,
+                elem: k,
+                ring: (r - g.elems[k].first_ring).to_i64(),
+                polygonal: .Some(i),
+                is_area: true,
+                is_closed: true,
+                is_turned: false,
+            })
+            let path = e.paths.len() - 1
+            add_chains(mut e, path, first, box)
+        }
+    }
+    e
+}
+
+/// False if two rings cross or share a line, or if a ring touches itself. `touches` gets the points where rings of one polygon
+/// meet.
+priv fn are_rings_apart(mut touches: Touches, g: Geom, i: u64) -> bool fails { NonFinite, RelateError } {
+    let e = rings_of(g, i)
+    let t = chain_tree(e, !g.is_moderate)
+    for k in 0..t.leaf_count {
+        if !is_chain_right(mut touches, e, t, k, t.nodes.len() - 1)? && !touches.is_exact { return false }
+    }
+    !touches.is_wrong
+}
+
+/// The chain of leaf `c` with those of the later leaves below node `n`. False stops the search for this chain.
+priv fn is_chain_right(mut touches: Touches, e: Edges, t: Tree, c: u64, n: u64) -> bool
+fails { NonFinite, RelateError } {
+    let node = t.nodes[n]
+    let u = e.chains[t.nodes[c].first]
+    if !rects_meet(node.envelope, u.envelope) { return true }
+    if !node.is_leaf {
+        for k in node.first..node.end { if !is_chain_right(mut touches, e, t, c, k)? { return false } }
+        return true
+    }
+    if n <= c { return true }
+    let v = e.chains[node.first]
+    are_chains_right(mut touches, e, u.path, u.first, u.last, v.path, v.first, v.last)? && !touches.is_done
+}
+
+priv fn are_chains_right(mut touches: Touches, e: Edges, pu: u64, a0: u64, a1: u64, pv: u64, b0: u64, b1: u64) -> bool
+fails { NonFinite, RelateError } {
+    if a1 - a0 == 1 && b1 - b0 == 1 {
+        let is_right = is_contact_right(mut touches, e, Segment { path: pu, at: a0 }, Segment { path: pv, at: b0 })?
+        if is_right || !touches.is_exact { return is_right }
+        touches.is_wrong = true
+        touches.is_done = true
+        return true
+    }
+    if !boxes_meet(e.points[a0], e.points[a1], e.points[b0], e.points[b1]) { return true }
+    let am = (a0 + a1) / 2
+    let bm = (b0 + b1) / 2
+    for (i, j) in [(a0, am), (am, a1)] {
+        for (k, l) in [(b0, bm), (bm, b1)] {
+            if i < j && k < l && !are_chains_right(mut touches, e, pu, i, j, pv, k, l)? { return false }
+        }
+    }
+    true
+}
+
+/// Whether two segments may meet as they do. A touch of two rings of one polygon is kept.
+priv fn is_contact_right(mut touches: Touches, e: Edges, u: Segment, v: Segment) -> bool fails { NonFinite, RelateError } {
+    let c = contacts(e.points[u.at], e.points[u.at + 1], e.points[v.at], e.points[v.at + 1])?
+    if c.count == 0 { return true }
+    if c.is_proper || c.count > 1 { return false }
+    if u.path == v.path {
+        let apart = if u.at > v.at { u.at - v.at } else { v.at - u.at }
+        return apart <= 1 || apart + 2 >= e.paths[u.path].count
+    }
+    let q = c.points[0]
+    // The next segment has a contact at its start.
+    if same(q, e.points[u.at + 1]) || same(q, e.points[v.at + 1]) { return true }
+    if do_cross(section_at(e, u, q), section_at(e, v, q))? { return false }
+    let elem = e.paths[u.path].elem
+    if elem == e.paths[v.path].elem {
+        if touches.is_exact { touches.is_done = touches.is_done || is_double(touches.list, u.path, v.path, q) }
+        touches.list.push(RingTouch { elem, at: q, path: u.path })
+        touches.list.push(RingTouch { elem, at: q, path: v.path })
+    }
+    true
+}
+
+/// Whether the rings `u` and `v` also touch in another point than `q`.
+priv fn is_double(touches: Vec<RingTouch>, u: u64, v: u64, q: Point) -> bool {
+    for k in 0..touches.len() / 2 {
+        let a = touches[2 * k].path
+        let b = touches[2 * k + 1].path
+        if (a == u && b == v || a == v && b == u) && !same(touches[2 * k].at, q) { return true }
+    }
+    false
+}
+
+/// Rings and the points where they touch are the nodes of a graph. A cycle in it encloses a part of the interior.
+priv fn is_interior_whole(mut touches: Vec<RingTouch>) -> bool {
+    if touches.is_empty() { return true }
+    touches.sort_by { a, b =>
+        let c = a.elem.cmp(b.elem)
+        let d = if c == .Equal { compare_points(a.at, b.at) } else { c }
+        if d == .Equal { a.path.cmp(b.path) } else { d }
+    }
+    let past: u64 = 0
+    for t in touches { past = std.num.max(past, t.path + 1) }
+    // The parent of each ring in its tree, then of each point.
+    let up = [i for i in 0..past]
+    for i in 0..touches.len() {
+        let t = touches[i]
+        let is_new_point = i == 0 || touches[i - 1].elem != t.elem || !same(touches[i - 1].at, t.at)
+        if is_new_point { up.push(up.len()) } else if touches[i - 1].path == t.path { continue }
+        let a = root_of(mut up, t.path)
+        let last = up.len() - 1
+        let b = root_of(mut up, last)
+        if a == b { return false }
+        up[a] = b
+    }
+    true
+}
+
+priv fn root_of(mut up: Vec<u64>, from: u64) -> u64 {
+    let i = from
+    while up[i] != i {
+        let next = up[up[i]]
+        up[i] = next
+        i = next
+    }
+    i
+}
+
+/// The envelopes that cover `r`, below node `n`.
+priv fn find_covering(t: Tree, n: u64, r: Rect, mut out: Vec<u64>) {
+    let node = t.nodes[n]
+    if !rect_covers(node.envelope, r) { return }
+    if node.is_leaf { return out.push(node.first) }
+    for k in node.first..node.end { find_covering(t, k, r, mut out) }
+}
+
+/// The holes of polygon `i` that have points.
+priv fn holes_of(g: Geom, i: u64) -> Vec<u64> {
+    let shell = g.elems[i].first_ring
+    [r for r in shell + 1..shell + g.elems[i].ring_count if g.rings[r].count > 0]
+}
+
+/// Whether the holes of polygon `i` lie in its shell. Their edges don't cross.
+priv fn are_holes_in_shell(g: Geom, i: u64) -> bool fails { NonFinite, RelateError } {
+    if g.elems[i].is_empty { return true }
+    let shell = g.elems[i].first_ring
+    for r in holes_of(g, i) {
+        if !rect_covers(g.rings[shell].envelope, g.rings[r].envelope) || !is_ring_in(g, r, shell)? { return false }
+    }
+    true
+}
+
+/// Whether a hole of polygon `i` lies in another one. Their edges don't cross.
+priv fn has_nested_holes(g: Geom, i: u64) -> bool fails { NonFinite, RelateError } {
+    if g.elems[i].is_empty { return false }
+    let holes = holes_of(g, i)
+    if holes.len() < 2 { return false }
+    let t = tree_over([g.rings[r].envelope for r in holes], true)
+    let near: Vec<u64> = []
+    for r in holes {
+        near.clear()
+        find_covering(t, t.nodes.len() - 1, g.rings[r].envelope, mut near)
+        for k in near { if holes[k] != r && is_ring_in(g, r, holes[k])? { return true } }
+    }
+    false
+}
+
+/// Whether a member of multipolygon `i` lies in another one. A member in a hole doesn't.
+priv fn has_nested_shells(g: Geom, i: u64) -> bool fails { NonFinite, RelateError } {
+    let members = [k for k in i + 1..g.elems[i].end if !g.elems[k].is_empty]
+    if members.len() < 2 { return false }
+    let t = tree_over([g.elems[k].envelope for k in members], true)
+    let near: Vec<u64> = []
+    for k in members {
+        near.clear()
+        find_covering(t, t.nodes.len() - 1, g.elems[k].envelope, mut near)
+        for m in near { if members[m] != k && is_shell_in(g, k, members[m])? { return true } }
+    }
+    false
+}
+
+priv fn is_shell_in(g: Geom, inner: u64, outer: u64) -> bool fails { NonFinite, RelateError } {
+    let shell = g.elems[inner].first_ring
+    let first = g.rings[shell].first
+    for v in [first, first + 1] {
+        let l = locate_in_polygon(g, .None, outer, point_at(g, v))?
+        if l != .Boundary { return l == .Interior }
+    }
+    // Both vertices are on the boundary, so the edges there decide.
+    let from = g.elems[outer].first_ring
+    if !is_ring_in(g, shell, from)? { return false }
+    for r in from + 1..from + g.elems[outer].ring_count {
+        if rect_covers(g.rings[r].envelope, g.rings[shell].envelope) && is_ring_in(g, shell, r)? { return false }
+    }
+    true
+}
+
+/// Whether ring `r` lies inside ring `o`. Their edges don't cross.
+// shortcut: it walks over all of `o`, so many holes in a very long shell take long. An index per ring would help.
+priv fn is_ring_in(g: Geom, r: u64, o: u64) -> bool fails { NonFinite, RelateError } {
+    let ring = g.rings[r]
+    let outer = g.rings[o]
+    let q = point_at(g, ring.first)
+    let l = locate_in_long_ring(q, g.xs[outer.first..outer.first + outer.count], g.ys[outer.first..outer.first + outer.count])?
+    if l != .Boundary { return l == .Interior }
+    let next = ring.first + 1
+    while same(point_at(g, next), q) && next + 1 < ring.first + ring.count { next += 1 }
+    // The edges of `o` at `q`.
+    let n = outer.count - 1
+    let at: Option<u64> = .None
+    for k in 0..n {
+        if !is_on_segment(q, point_at(g, outer.first + k), point_at(g, outer.first + k + 1))? { continue }
+        at = .Some(if same(q, point_at(g, outer.first + k + 1)) { k + 1 } else { k })
+        break
+    }
+    let .Some(k) = at else { fail .Degenerate }
+    let i = k
+    while same(point_at(g, outer.first + i), q) { i = if i == 0 { n - 1 } else { i - 1 } }
+    let j = (k + 1) % n
+    while same(point_at(g, outer.first + j), q) { j = (j + 1) % n }
+    let is_left = outer.is_ccw == .Some(true)
+    let before = point_at(g, outer.first + (if is_left { j } else { i }))
+    let after = point_at(g, outer.first + (if is_left { i } else { j }))
+    is_inside_corner(q, before, after, point_at(g, next))?
+}
+
+/// Whether `o p` goes into the corner `a o b`, which has the interior on its right.
+priv fn is_inside_corner(o: Point, a: Point, b: Point, p: Point) -> bool fails { NonFinite, RelateError } {
+    let is_swapped = compare_angles(o, a, b)? > 0
+    let lo = if is_swapped { b } else { a }
+    let hi = if is_swapped { a } else { b }
+    let is_between = compare_angles(o, p, lo)? > 0 && compare_angles(o, p, hi)? <= 0
+    is_between != is_swapped
+}

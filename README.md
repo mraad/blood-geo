@@ -29,6 +29,8 @@ let is_match = road.relates_as(parcel, "T*T***T**")?
 | Ask many questions about one shape, also from many threads | `geo.Geom.prepare` |
 | Find the points in a shape, without a geometry for each point | `contains_point(x, y)` on a prepared shape |
 | Find the pairs of two lists that fit a question | `geo.join` |
+| Check the range of the coordinates, or the OGC rules | `fits`, `is_valid` |
+| Make a valid shape from an invalid one. No other call does this | `repair` |
 
 It reads all 2D types from WKB, also empty and invalid ones. Where GEOS gives a wrong answer, `geo` gives the same one. Where GEOS throws or crashes, the call
 fails with `RelateError`.
@@ -71,7 +73,8 @@ examples/run.sh                 # builds the examples and checks their output
 ~/.local/blood/blood test geo   # the unit tests
 ```
 
-The latest version of the library is 0.1.1. `git checkout v0.1.1` selects it. [What 0.1.1 gained](docs/benchmarks.md#what-011-gained) has its times.
+The version of the library is 0.2.0. It adds `fits`, `is_valid` and `repair`. The times in this repository are those of 0.1.1, and the calls that they measure
+have not changed since.
 
 [docs/guide.md](docs/guide.md) shows how to use the library in your own package.
 
@@ -95,7 +98,8 @@ They need GEOS 3.15.1, and [zenc-geo](https://github.com/mraad/zenc-geo) (with t
 |---|---|---|
 | `parity/run.sh` | Reads damaged and correct WKB | 15 seconds |
 | `parity/relate.sh` | Compares the predicates with GEOS. Also needs g++ 16 and CMake, and builds its own GEOS once | 1 minute |
-| `parity/linux.sh` | Both, and more, on Linux with Docker (x86-64, or arm64 with `PLATFORM=linux/arm64`) | 2 to 4 minutes |
+| `parity/repair.sh` | Compares `is_valid` and `repair` with GEOS. Run `parity/relate.sh` first | 15 seconds |
+| `parity/linux.sh` | All of them, and more, on Linux with Docker (x86-64, or arm64 with `PLATFORM=linux/arm64`) | 2 to 4 minutes |
 | `TIMES=0 ./smoke.sh` | The arithmetic, bit by bit | 1 minute |
 | `./bench.sh 2 3` | The times on a Mac. Also needs Zen C and Cargo | 4 minutes |
 
@@ -103,7 +107,8 @@ They need GEOS 3.15.1, and [zenc-geo](https://github.com/mraad/zenc-geo) (with t
 
 ## Limits
 
-- 2D only, and questions only: it doesn't make an intersection or a buffer.
+- 2D only. It doesn't make an intersection or a buffer.
+- The speed of `is_valid` and `repair` isn't compared with GEOS.
 - The test shapes are synthetic, or come from the test files of GEOS and JTS. Real map data isn't measured.
 - On Windows, the GEOS and JTS test files weren't run.
 
@@ -113,7 +118,7 @@ They need GEOS 3.15.1, and [zenc-geo](https://github.com/mraad/zenc-geo) (with t
 - [Benchmarks](docs/benchmarks.md): all times on four processors
 - [Known GEOS cases](docs/known.md): what the comparison does where GEOS is wrong or crashes
 - [Notes about Blood](docs/blood-notes.md): what we learned about the language
-- Reports: [smoke test](results/smoke.md), phases [1](results/phase1.md), [2](results/phase2.md), [3](results/phase3.md), [4](results/phase4.md), [5](results/phase5.md), [6](results/phase6.md), and [geo 0.1.1](results/geo-0.1.1.md)
+- Reports: [smoke test](results/smoke.md), phases [1](results/phase1.md), [2](results/phase2.md), [3](results/phase3.md), [4](results/phase4.md), [5](results/phase5.md), [6](results/phase6.md), [geo 0.1.1](results/geo-0.1.1.md), and [validity and repair](results/repair.md)
 
 Related projects: [zenc-geo](https://github.com/mraad/zenc-geo), [rattle-geo](https://github.com/mraad/rattle-geo) and [hare-geo](https://github.com/mraad/hare-geo).
 

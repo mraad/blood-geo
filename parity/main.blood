@@ -105,6 +105,10 @@ pub fn main() fails { std.sys.IoError, BadInput } {
         let out = std.bytes.Bytes.new()
         if args.len() == 1 && args[0] == "run" {
             relate_all(input.view_of(), mut out)?
+        } else if args.len() == 1 && args[0] == "valid" {
+            valid_all(input.view_of(), mut out)?
+        } else if args.len() == 1 && args[0] == "repair" {
+            repair_all(input.view_of(), mut out)?
         } else {
             read_all(input.view_of(), mut out)?
         }
