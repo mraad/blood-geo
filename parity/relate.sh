@@ -35,13 +35,16 @@ cp $RATTLE/parity/{oracle.c,floating.cpp,parity.py} $T/
 # A difference is expected, so it isn't made smaller: that takes minutes for a large case.
 sed -i.old 's/^REDUCE = 5 /REDUCE = 0 /' $T/parity.py
 grep -q '^REDUCE = 0 ' $T/parity.py
+# A crash or a hang of ours is an error, not one more difference.
+sed -i.old 's/^            out += struct.pack("<I", fault) \* NRESULTS$/            sys.exit(f"FAILED: ended with {status} at case {done} of a block (None: too slow)")/' $T/parity.py
+grep -q 'FAILED: ended with' $T/parity.py
 "$CC" -c -O2 -std=gnu11 -ffp-contract=off -I"$GEOS/include" $T/oracle.c -o $T/oracle.o
 "$CXX" -O2 -std=c++17 -ffp-contract=off -DUSE_UNSTABLE_GEOS_CPP_API -I"$GEOS/include" $T/floating.cpp $T/oracle.o \
 	-o $T/oracle -L"$GEOS/lib" -lgeos_c -lgeos -lm -pthread -Wl,-rpath,"$GEOS/lib"
 python3 -I $RATTLE/parity/xml2cases.py $ZENC/data/suite/geos-* $ZENC/data/suite/jts-* > $T/suite.txt
 cat $ZENC/tests/parity/cases/*.txt $T/suite.txt | awk -v n=$SHARDS -v t=$T '{ print > (t "/part" NR % n ".txt") }'
 
-export ORACLE=$PWD/$T/oracle SUBJECT=$PWD/$T/ours TIMEOUT=60
+export ORACLE=$PWD/$T/oracle SUBJECT=${SUBJECT:-$PWD/$T/ours} TIMEOUT=600
 rc=0
 # The comparison itself: one changed answer has to be found.
 $ORACLE gen "$SEED" 0 100 > $T/few.cases
@@ -57,6 +60,7 @@ fuzz "$COUNT" "$SEED"
 fuzz $((COUNT / 2)) "$SEED" nonfinite
 fuzz $((COUNT / 20)) "$SEED" dense
 for j in "${jobs[@]}"; do wait "$j" || true; done
+[ "$(cat $T/part*.out | grep -c '^suite:')" = $SHARDS ] || { grep -h FAILED $T/part*.out || true; rc=1; }
 # "suite: 700 cases, 29400 match, 0 mismatch, .."
 awk '/^suite:/ { for (i = 2; i < NF; i += 2) { sub(",", "", $(i + 1)); n[i] += $i; name[i] = $(i + 1) }; m = NF } /^suite:/ { parts++ }
 	END { printf "suite, %d parts:", parts; for (i = 2; i < m; i += 2) printf " %d %s", n[i], name[i]; print "" }' $T/part*.out

@@ -85,5 +85,7 @@ answers, plain and prepared.
   Mac, for 40,000 random pairs, 10,300 with many vertices, 20,000 with NaN or infinity, and the 4,677 pairs of the test files. The same is true for zenc-geo.
 - NVIDIA GB10 (arm64) with Linux and gcc 16.2, `PLATFORM=linux/arm64 parity/linux.sh 200000 23`: all checks pass. The judge finds 0 wrong in 31,033 pairs, 90,012 shapes and
   10,000,000 cases of the arithmetic, and `repair` has 71,923 repairs and 0 mismatches.
-- Not run on the two Intel machines: the exact judge itself, `repair`, and the times. The location of many points by height (`Side.rays`) came after their runs. On the Mac it changes
-  none of the answers compared there.
+- Intel Xeon E5-1620 v3 with Linux and gcc 11.4, the checks of `parity/in-container.sh` with the final code and seed 24: all pass. The judge finds 0 wrong in 17,753 pairs, 49,692
+  shapes and 10,000,000 cases of the arithmetic, and `repair` has 36,231 repairs and 0 mismatches.
+- Not run on Windows: the exact judge itself and `repair`. The location of many points by height (`Side.rays`) came after its run. On the Mac it changes none of the answers compared
+  there. The times are only from the Mac.
