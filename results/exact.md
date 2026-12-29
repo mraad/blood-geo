@@ -65,6 +65,8 @@ answers, plain and prepared.
 | `is_valid`, in shapes, same command | 90,029 | not run | 0 |
 
 - 251,000 pairs (200,000 random, 1,000 with many vertices, 50,000 with NaN or infinity) have the same bits in all answers as zenc-geo with the same change.
+- `parity/signs.py`, run by `TIMES=0 ./smoke.sh`: 10,000,000 cases of orientation, ring direction and two segments. 2,495,761 judged, 0 wrong. 2,342,250 differ from GEOS, which
+  rounds, and most of these have extreme coordinates.
 - Against GEOS 3.15.1 built with gcc, `parity/relate.sh 20000 5` counts 14,020 different results of 840,000, and 660 of 198,198 in the test files. The judge above decides about these.
 - `parity/repair.sh 60000 9`: 19,786 repaired, 0 mismatches. 612 shapes with extreme coordinates are valid, and GEOS calls them invalid.
 - Time of 52 rows of `bench/`, 0.3.0 divided by 0.2.0: median 0.99, slowest row 1.10 (polygon-polygon relate, 10,000 vertices). All checksums are equal.

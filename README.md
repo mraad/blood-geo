@@ -108,7 +108,7 @@ They need GEOS 3.15.1, and [zenc-geo](https://github.com/mraad/zenc-geo) (with t
 | `parity/exact.sh` | Judges the predicates and `is_valid` with exact arithmetic. Run `parity/relate.sh` first | 1 minute |
 | `parity/repair.sh` | Judges `repair` with GEOS. Run `parity/relate.sh` first | 15 seconds |
 | `parity/linux.sh` | All of them, and more, on Linux with Docker (x86-64, or arm64 with `PLATFORM=linux/arm64`) | 2 to 4 minutes |
-| `TIMES=0 ./smoke.sh` | The arithmetic, bit by bit | 1 minute |
+| `TIMES=0 ./smoke.sh` | The arithmetic, judged with exact integers where it differs from GEOS | 1 minute |
 | `./bench.sh 2 3` | The times on a Mac. Also needs Zen C and Cargo | 4 minutes |
 
 `bench/linux.sh` and `bench/windows.ps1` measure the times on Linux and Windows, without Rust.

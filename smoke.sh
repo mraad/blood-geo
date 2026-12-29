@@ -17,7 +17,7 @@ if blood check && blood lint && blood test && blood build smoke.main -o target/s
 	blood build smoke.main --dev -o target/smoke-dev; then say A "ok: check, lint, test, two builds"; else say A FAIL; exit 1; fi
 if blood test -k WKB geo; then say F "ok: bad WKB gives errors"; else say F FAIL; fi
 
-# B: bits against GEOS, in shards at the same time.
+# B: signs against GEOS, with exact integers as the judge (parity/signs.py), in shards at the same time.
 c++ -O2 -std=c++17 -ffp-contract=off -DUSE_UNSTABLE_GEOS_CPP_API $(geos-config --cflags) \
 	../rattle-geo/parity/primitives.cpp -o target/primitives -L"$(geos-config --prefix)/lib" -lgeos
 shard() {
@@ -25,23 +25,22 @@ shard() {
 	target/primitives gen "$SEED" $(($1 * n)) "$n" > "$at.cases"
 	target/primitives run < "$at.cases" > "$at.geos"
 	[ "$(wc -c < "$at.geos")" -eq $((n * 64)) ]
-	for s in smoke smoke-dev; do
-		target/$s primitives < "$at.cases" > "$at.$s"
-		cmp "$at.$s" "$at.geos"
-	done
-	[ "$1" = 0 ] || rm "$at".*
+	for s in smoke smoke-dev; do target/$s primitives < "$at.cases" > "$at.$s"; done
+	cmp "$at.smoke" "$at.smoke-dev"
+	python3 -I parity/signs.py "$at.cases" "$at.smoke" "$at.geos" > "$at.log" || { cat "$at.log"; return 1; }
+	[ "$1" = 0 ] || rm "$at".cases "$at".geos "$at".smoke*
 }
 jobs=() failed=0
 for k in $(seq 0 $((SHARDS - 1))); do shard "$k" & jobs+=($!); done
 for j in "${jobs[@]}"; do wait "$j" || failed=1; done
-if [ $failed = 0 ]; then say B "ok: $CASES cases, 0 different bits, release and dev"; else say B "FAIL: bits differ"; fi
+if [ $failed = 0 ]; then say B "ok: $CASES cases, each difference from GEOS is exact, release and dev are equal"; else say B "FAIL: a wrong sign"; fi
 # The comparison itself: one flipped bit has to be found.
 if [ -f target/shard0.smoke ]; then
 	python3 - <<'P'
 b = bytearray(open('target/shard0.smoke', 'rb').read()); b[len(b) // 2] ^= 1
 open('target/flipped', 'wb').write(b)
 P
-	if cmp -s target/flipped target/shard0.geos; then say B "FAIL: a flipped bit was not found"; else say B "ok: a flipped bit is found"; fi
+	if python3 -I parity/signs.py target/shard0.cases target/flipped target/shard0.geos > /dev/null; then say B "FAIL: a flipped bit was not found"; else say B "ok: a flipped bit is found"; fi
 fi
 for s in smoke smoke-dev; do
 	otool -tv target/$s > target/asm

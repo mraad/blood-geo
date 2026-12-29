@@ -9,7 +9,8 @@ g++ -O2 -std=c++17 -ffp-contract=off -DUSE_UNSTABLE_GEOS_CPP_API ../rattle-geo/p
 for mode in "" --dev; do
 	# shellcheck disable=SC2086
 	blood build smoke.main $mode -o "$T/ours$mode"
-	ORACLE=/bin/false PRIMITIVES=$T/primitives SUBJECT=$T/ours$mode python3 ../rattle-geo/parity/parity.py primitives 10000000 "$2" || rc=1
+	seq 0 9 | xargs -P 10 -I{} bash -c 'at=$0/{}; $0/primitives gen "$2" {}000000 1000000 > $at.cases && $0/primitives run < $at.cases > $at.geos &&
+		"$1" primitives < $at.cases > $at.ours && python3 -I parity/signs.py $at.cases $at.ours $at.geos; e=$?; rm -f $at.*; exit $e' $T "$T/ours$mode" "$2" || rc=1
 	objdump -d "$T/ours$mode" > $T/asm
 	fused=$(grep -cwE 'vfn?m(add|sub)[0-9a-z]*|fn?m(add|sub)|fml[as]' $T/asm || true) products=$(grep -cwE 'v?mul[sp]d|fmul' $T/asm || true)
 	echo "smoke $mode: $products products, $fused fused"
