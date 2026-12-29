@@ -71,4 +71,6 @@ answers, plain and prepared.
 - `parity/repair.sh 60000 9`: 19,786 repaired, 0 mismatches. 612 shapes with extreme coordinates are valid, and GEOS calls them invalid.
 - Time of 52 rows of `bench/`, 0.3.0 divided by 0.2.0: median 0.99, slowest row 1.10 (polygon-polygon relate, 10,000 vertices). All checksums are equal.
 - The slowest pair of the test files (`TestOverlay-shapely-829:1`, 84 calls): 19 s before, 21 s now. The judge agrees with its answers.
-- Not run: Linux and Windows.
+- Intel Xeon E5-1620 v3 with Linux and Intel Xeon W-2133 with Windows: the unit tests and the examples pass. All answers of the predicates and `is_valid` have the same bits as on the
+  Mac, for 40,000 random pairs, 10,300 with many vertices, 20,000 with NaN or infinity, and the 4,677 pairs of the test files. The same is true for zenc-geo.
+- Not run on Linux and Windows: the exact judge itself, `repair`, and the times.
