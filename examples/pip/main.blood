@@ -1,0 +1,135 @@
+/// `pip DIR RESULT`: finds the zone of each point, on `BLOOD_THREADS` threads. DIR has `zones.csv` (id,name,wkb) and `points.csv`
+/// (id,label,wkb), with a header and WKB as hexadecimal text. `examples/pip/export.sh` of zenc-geo makes them from GeoParquet.
+/// RESULT gets `point,zones,zone`: the number of zones, more than 1 on a common edge, and the first one.
+/// The method is that of `examples/pip/pip.zc` in zenc-geo: an index of the points, and one prepared zone at a time.
+namespace pip
+
+@derive(Copy, Show)
+priv struct BadRow { priv line: u64 }
+
+priv struct Table { priv ids: Vec<Vec<u8>>, priv geoms: Vec<geo.Geom> }
+
+@derive(Copy)
+priv struct Found { priv first: u64, priv count: u64 }
+
+priv fn nibble(c: u8, line: u64) -> u8 fails { BadRow } {
+    if c >= '0' && c <= '9' { return c - '0' }
+    if c >= 'A' && c <= 'F' { return c - 'A' + 10 }
+    if c >= 'a' && c <= 'f' { return c - 'a' + 10 }
+    fail BadRow { line }
+}
+
+/// The id is the text before the first comma, and the WKB is that after the last one.
+priv fn read_table(b: [u8]) -> Table fails { BadRow } {
+    let ids: Vec<Vec<u8>> = []
+    let geoms: Vec<geo.Geom> = []
+    let wkb: Vec<u8> = []
+    let line: u64 = 0
+    let at: u64 = 0
+    while at < b.len() {
+        line += 1
+        let end = at
+        let first = b.len()
+        let last = at
+        while end < b.len() && b[end] != '\n' {
+            if b[end] == ',' {
+                if first == b.len() { first = end }
+                last = end
+            }
+            end += 1
+        }
+        let next = end + 1
+        if end > at && b[end - 1] == '\r' { end -= 1 }
+        if line > 1 {
+            if first >= last || (end - last) % 2 == 0 { fail BadRow { line } }
+            wkb.clear()
+            let k = last + 1
+            while k < end {
+                wkb.push(nibble(b[k], line)? * 16 + nibble(b[k + 1], line)?)
+                k += 2
+            }
+            match try geo.Geom.from_wkb(wkb.view_of()) {
+                .Ok(g) => { geoms.push(g) }
+                .Err(_) => { fail BadRow { line } }
+            }
+            let id = std.bytes.Bytes.with_capacity(first - at)
+            id.push_bytes(b[at..first])
+            ids.push(std.bytes.Bytes.into_vec(move id))
+        }
+        at = next
+    }
+    Table { ids, geoms }
+}
+
+/// The zones of all points. Intersects includes the boundary of a zone, and contains doesn't.
+priv fn find_zones(zones: [geo.Geom], points: [geo.Geom]) -> Vec<Found> needs { std.tasks.Tasks } fails { geo.RelateError } {
+    let found: Vec<Found> = Vec.filled(points.len(), Found { first: 0, count: 0 })
+    let boxes = geo.Boxes.of(points)
+    for z in 0..zones.len() {
+        let near = boxes.near(zones[z])
+        if near.is_empty() { continue }
+        let zone = geo.Geom.prepare(zones[z].clone())
+        // For fewer points, the start of the threads takes longer than the work.
+        if near.len() < 1000 {
+            for i in near { if zone.intersects(points[i])? { add_zone(mut found, i, z) } }
+            continue
+        }
+        let answers = std.tasks.par_map_dynamic(near, 256) { i => try zone.intersects(points[i]) }
+        for k in 0..near.len() {
+            match answers[k] {
+                .Ok(is_inside) => { if is_inside { add_zone(mut found, near[k], z) } }
+                .Err(e) => { fail e }
+            }
+        }
+    }
+    found
+}
+
+priv fn add_zone(mut found: Vec<Found>, i: u64, z: u64) {
+    let f = found[i]
+    if f.count == 0 { f.first = z }
+    f.count += 1
+    found[i] = f
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, geo.RelateError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() != 2 {
+            std.sys.Stdio.eprintln("usage: pip DIR RESULT")
+            return 2
+        }
+        let dir = args[0].clone()
+        let tables: Vec<Table> = []
+        for name in ["zones.csv", "points.csv"] {
+            match try read_table(std.sys.Fs.read("$dir/$name")?) {
+                .Ok(t) => { tables.push(t) }
+                .Err(e) => {
+                    std.sys.Stdio.eprintln("pip: $dir/$name, line ${e.line}: not id,text,wkb with correct WKB")
+                    return 1
+                }
+            }
+        }
+        let start = std.perf.now_ns()
+        let found = find_zones(tables[0].geoms, tables[1].geoms)?
+        let ms = (std.perf.now_ns() - start) / 1000000
+        std.sys.Stdio.eprintln("pip: $ms ms")
+        let out = std.bytes.Bytes.with_capacity(24 * found.len())
+        out.push_str("point,zones,zone\n")
+        let inside: u64 = 0
+        let many: u64 = 0
+        for i in 0..found.len() {
+            let f = found[i]
+            if f.count > 0 { inside += 1 }
+            if f.count > 1 { many += 1 }
+            out.push_bytes(tables[1].ids[i])
+            out.push_str(",${f.count},")
+            if f.count > 0 { out.push_bytes(tables[0].ids[f.first]) }
+            out.push_str("\n")
+        }
+        std.sys.Fs.write(args[1], std.bytes.Bytes.into_vec(move out))?
+        let outside = found.len() - inside
+        std.sys.Stdio.write_out("in a zone $inside, outside $outside, in more than one zone $many\n")?
+        0
+    }
+}

@@ -101,6 +101,14 @@ let near = std.tasks.par_map_dynamic(trees, 256) { t => boxes.near(t) }
 
 `near` gives the plots whose envelope meets that of `t`. Then ask the question for each of them.
 
+For many more points than polygons, turn it around: make the tree over the points, and prepare one polygon at a time.
+[`examples/pip`](../examples/pip/main.blood) does this for two files:
+
+```sh
+examples/run.sh                                        # also builds target/pip
+target/pip examples/pip/sample target/result.csv       # or your own zones.csv and points.csv
+```
+
 ## Threads
 
 Geometries and prepared geometries never change, so tasks can share them. `std.tasks` divides the work:
