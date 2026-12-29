@@ -4,7 +4,7 @@ namespace geo
 /// A tree over the envelopes of a list of geometries. It doesn't change, so tasks can share it.
 pub struct Boxes { priv tree: Tree }
 
-pub fn Boxes.of(gs: [Geom]) -> Boxes { Boxes { tree: tree_over([g.elems[0].envelope for g in gs], true) } }
+pub fn Boxes.of(gs: [Geom]) -> Boxes { Boxes { tree: search_tree([g.elems[0].envelope for g in gs]) } }
 
 /// The indexes of the geometries whose envelope meets that of `g`, in rising order. All others are disjoint from `g`, and so is
 /// an empty geometry.

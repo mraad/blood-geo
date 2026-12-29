@@ -15,5 +15,6 @@
 - [x] `geo` 0.3.0: exact answers, with `parity/exact.py` as the judge (`results/exact.md`)
 - [x] Blood 0.0.26, with all comparisons on four machines, also `repair` on Windows and `is_valid` and `repair` on x86-64 Linux (`results/blood-0.0.26.md`)
 - [x] `examples/pip`, and point in polygon on map data against Zen C, GEOS and GDAL (`results/pip.md`)
+- [x] A faster index in `Boxes` and `join`, for lists of 2,000 items or more (`results/pip.md`)
 - [ ] The times of 0.3.0 on Linux and Windows
 - [ ] The times of `is_valid` and `repair` against GEOS

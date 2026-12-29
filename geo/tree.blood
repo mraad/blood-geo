@@ -45,9 +45,16 @@ priv fn sort_nodes(
 /// is much faster to build, and good if neighbours in the list are near each other.
 priv fn tree_over(envelopes: Vec<Rect>, is_sorted: bool) -> Tree {
     let nodes: Vec<TreeNode> = Vec.with_capacity(envelopes.len() + envelopes.len() / 4 + 4)
+    for i in 0..envelopes.len() { nodes.push(leaf(envelopes[i], i)) }
+    packed(move nodes, is_sorted)
+}
+
+priv fn leaf(envelope: Rect, item: u64) -> TreeNode { TreeNode { envelope, first: item, end: 0, is_leaf: true } }
+
+/// Adds the levels above the leaves.
+priv fn packed(move nodes: Vec<TreeNode>, is_sorted: bool) -> Tree {
     let order: Vec<Keyed> = []
     let sorted: Vec<TreeNode> = []
-    for i in 0..envelopes.len() { nodes.push(TreeNode { envelope: envelopes[i], first: i, end: 0, is_leaf: true }) }
     let leaf_count = nodes.len()
     let from: u64 = 0
     let n = leaf_count
@@ -71,4 +78,76 @@ priv fn tree_over(envelopes: Vec<Rect>, is_sorted: bool) -> Tree {
         n = nodes.len() - from
     }
     Tree { nodes, leaf_count }
+}
+
+/// An item to sort by the bits of a number.
+@derive(Copy)
+priv struct Coded { priv code: u64, priv item: u64 }
+
+/// Twice the middle of an envelope as a number with the same order. It has an order for NaN and infinity too.
+priv fn code_of(sum: f64) -> u64 {
+    let bits = sum.to_bits()
+    if bits >> 63 == 0 { bits | 0x8000_0000_0000_0000 } else { 0xffff_ffff_ffff_ffff - bits }
+}
+
+/// Sorts `a[from..end]` by code, one byte at a time from the lowest. `other` is scratch of the same length.
+priv fn radix_sort(mut a: Vec<Coded>, mut other: Vec<Coded>, from: u64, end: u64) {
+    let counts: Vec<u64> = Vec.filled(8 * 256, 0)
+    for i in from..end {
+        let code = a[i].code
+        for d in 0..8u64 { counts[256 * d + (code >> (8 * d) & 255)] += 1 }
+    }
+    let is_in_other = false
+    for d in 0..8u64 {
+        let at = from
+        let is_equal = false
+        for k in 256 * d..256 * d + 256 {
+            let n = counts[k]
+            if n == end - from { is_equal = true }
+            counts[k] = at
+            at += n
+        }
+        if is_equal { continue }
+        if is_in_other { move_by_byte(other, mut a, from, end, d, mut counts) } else { move_by_byte(a, mut other, from, end, d, mut counts) }
+        is_in_other = !is_in_other
+    }
+    if is_in_other { for i in from..end { a[i] = other[i] } }
+}
+
+priv fn move_by_byte(a: Vec<Coded>, mut to: Vec<Coded>, from: u64, end: u64, d: u64, mut next: Vec<u64>) {
+    for i in from..end {
+        let c = a[i]
+        let k = 256 * d + (c.code >> (8 * d) & 255)
+        to[next[k]] = c
+        next[k] += 1
+    }
+}
+
+/// A tree for searches only: the order of the leaves isn't that of GEOS, so nothing may depend on it. The leaves are sorted by x, and
+/// each slice of them by y, up and down in turns, so that the last leaves of a slice are near the first ones of the next.
+priv fn search_tree(envelopes: Vec<Rect>) -> Tree {
+    let n = envelopes.len()
+    // For a short list, the counts of the radix sort take longer than a plain sort.
+    if n < 2000 { return tree_over(envelopes, true) }
+    let order: Vec<Coded> = Vec.with_capacity(n)
+    for i in 0..n { order.push(Coded { code: code_of(envelopes[i].x0 + envelopes[i].x1), item: i }) }
+    let other: Vec<Coded> = Vec.filled(n, Coded { code: 0, item: 0 })
+    radix_sort(mut order, mut other, 0, n)
+    let size = NODE_SIZE * (n.to_f64() / NODE_SIZE.to_f64()).sqrt().ceil().to_u64()
+    let nodes: Vec<TreeNode> = Vec.with_capacity(n + n / 4 + 4)
+    let from: u64 = 0
+    let is_up = true
+    while from < n {
+        let end = std.num.min(from + size, n)
+        for i in from..end {
+            let r = envelopes[order[i].item]
+            let code = code_of(r.y0 + r.y1)
+            order[i].code = if is_up { code } else { 0xffff_ffff_ffff_ffff - code }
+        }
+        radix_sort(mut order, mut other, from, end)
+        for i in from..end { nodes.push(leaf(envelopes[order[i].item], order[i].item)) }
+        is_up = !is_up
+        from = end
+    }
+    packed(move nodes, false)
 }
