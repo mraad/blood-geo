@@ -12,4 +12,17 @@ covers it. The decisions are those of `zenc-geo/tests/parity/known.md`.
 "geos-self" in the output counts pairs where the answers of GEOS contradict each other, for example `disjoint` and the matrix for a point with a NaN.
 `geo` gives the same answers, so they need no decision.
 
+## Repair
+
+`repair` follows the rules of `GEOSMakeValid` with the "structure" method, but not its wrong results. Where the areas differ, `parity/repair.c` counts how often each ring
+goes around a point in the difference. These cases aren't mismatches, and the output counts them:
+
+| Count | Case | GEOS 3.15.1 | `geo` |
+|---|---|---|---|
+| "areas where GEOS is wrong" | A few invalid areas, for example with almost parallel edges | Loses a part of the area, or adds one | The area that the rings go around |
+| "holes on a spike" | A hole that meets its shell only where one of them has no width, or less than the rounding | Its rounding decides whether the hole is outside, and then is a polygon | The rounding of `geo` decides |
+| "with a line" | A collection where an area has a part without width | Sometimes leaves a line in the area | Only areas |
+| "without an answer of GEOS" | GEOS throws | No result | A valid geometry |
+| "OutOfRange" | An invalid geometry with extreme coordinates | Often a wrong area | `RepairError.OutOfRange` |
+
 Left out: curves, and texts that GEOS can't read.

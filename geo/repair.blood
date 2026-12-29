@@ -1,0 +1,677 @@
+/// Makes a valid geometry from an invalid one. Nothing else in `geo` calls this.
+///
+/// The rules are those of GeometryFixer in JTS (LICENSE-JTS.txt), the "structure" method of `GEOSMakeValid`: a ring covers what it
+/// winds around, holes are taken out of their shell, a hole outside its shell becomes a polygon, and the parts of a
+/// multipolygon are joined. Parts without area are left out.
+///
+/// JTS builds the areas with buffer and overlay. Here all rings are cut where they meet, and a walk over the faces between
+/// the edges keeps the winding number of each ring.
+namespace geo
+
+/// Why a geometry can't be repaired.
+@derive(Copy, Eq, Show)
+pub enum RepairError {
+    /// A finite coordinate, other than 0, is below 1e-50 or above 1e50 without its sign.
+    OutOfRange,
+    /// Rounding makes the edges cross again each time they are cut, or the result isn't valid.
+    Unsettled,
+}
+
+/// A valid geometry with the area, the lines and the points of `g`. One that is valid comes back as it is.
+pub fn Geom.repair(g: Geom) -> Geom fails { RepairError } {
+    try { repair_or_throw(g)? } catch {
+        RepairError.OutOfRange => fail RepairError.OutOfRange,
+        // Also an error of a step inside: then rounding left something that can't be right.
+        _ => fail RepairError.Unsettled,
+    }
+}
+
+priv fn repair_or_throw(g: Geom) -> Geom fails { NonFinite, RelateError, Error, RepairError } {
+    let is_far = [c for c in g.xs if c.is_finite() && !is_moderate(c)].len() + [c for c in g.ys if c.is_finite() && !is_moderate(c)].len() > 0
+    if is_far {
+        // Then an error is no more than the range of the numbers.
+        if (try g.is_valid()) is .Ok(true) { return g.clone() }
+        fail RepairError.OutOfRange
+    }
+    if is_valid_or_throw(g)? { return g.clone() }
+    let to = Builder.new()
+    add_repaired(g, 0, mut to)?
+    let fixed = Builder.finish(move to)?
+    if !is_valid_or_throw(fixed)? { fail RepairError.Unsettled }
+    fixed
+}
+
+priv fn add_repaired(g: Geom, i: u64, mut to: Builder) fails { NonFinite, RelateError, Error, RepairError } {
+    let kind = g.elems[i].kind
+    match kind {
+        .Collection => {
+            to.begin(kind)?
+            let k = i + 1
+            while k < g.elems[i].end {
+                add_repaired(g, k, mut to)?
+                k = g.elems[k].end
+            }
+            to.end()?
+        }
+        .MultiPoint | .MultiLine => {
+            let runs: Vec<Vec<Point>> = []
+            let least_count: u64 = if kind == .MultiPoint { 1 } else { 2 }
+            for k in i + 1..g.elems[i].end {
+                let points = clean_points(g, k)
+                if points.len() >= least_count { runs.push(points) }
+            }
+            // As in GEOS, a line that is alone needs no container, but a point keeps it.
+            let member: Kind = if kind == .MultiPoint { .Point } else { .Line }
+            if runs.len() == 1 && kind == .MultiLine { return add_run(mut to, member, runs[0])? }
+            to.begin(kind)?
+            for r in runs { add_run(mut to, member, r)? }
+            to.end()?
+        }
+        .Point => add_run(mut to, kind, clean_points(g, i))?,
+        .Line => {
+            let points = clean_points(g, i)
+            if points.len() == 1 { points.clear() }
+            add_run(mut to, kind, points)?
+        }
+        .LinearRing => {
+            let points = clean_points(g, i)
+            // Too short for a ring. Else a ring that isn't simple, or that lost its end, stays as a line.
+            if points.len() <= 3 { return add_run(mut to, kind, [])? }
+            let one = Builder.new()
+            let is_closed = same(points[0], points[points.len() - 1])
+            if is_closed { add_run(mut one, kind, points)? }
+            let is_ring = is_closed && is_valid_or_throw(Builder.finish(move one)?)?
+            add_run(mut to, if is_ring { kind } else { .Line }, points)?
+        }
+        .Polygon | .MultiPolygon => {
+            let polygons = area_of(rings_in(g, i)?)?
+            if polygons.len() == 1 || (polygons.is_empty() && kind == .Polygon) {
+                to.begin(.Polygon)?
+                for p in polygons { for r in p { add_ring_of(mut to, r)? } }
+                return to.end()?
+            }
+            to.begin(.MultiPolygon)?
+            for p in polygons {
+                to.begin(.Polygon)?
+                for r in p { add_ring_of(mut to, r)? }
+                to.end()?
+            }
+            to.end()?
+        }
+    }
+}
+
+/// The points of a point, line or linear ring.
+priv fn clean_points(g: Geom, i: u64) -> Vec<Point> {
+    if g.elems[i].ring_count == 0 { [] } else { clean_ring(g, g.rings[g.elems[i].first_ring]) }
+}
+
+/// Without repeats, and without the points that aren't finite.
+priv fn clean_ring(g: Geom, r: Ring) -> Vec<Point> {
+    let out: Vec<Point> = []
+    for v in r.first..r.first + r.count {
+        let q = point_at(g, v)
+        if !q.x.is_finite() || !q.y.is_finite() || (!out.is_empty() && same(q, out[out.len() - 1])) { continue }
+        out.push(q)
+    }
+    out
+}
+
+priv fn add_ring_of(mut to: Builder, points: [Point]) fails { Error } {
+    to.ring()?
+    for q in points { to.vertex(q.x, q.y)? }
+}
+
+priv fn add_run(mut to: Builder, kind: Kind, points: [Point]) fails { Error } {
+    to.begin(kind)?
+    if !points.is_empty() { add_ring_of(mut to, points)? }
+    to.end()?
+}
+
+/// What a ring does with the area that it winds around, in polygon `of`.
+@derive(Copy, Eq)
+priv enum Role { Shell, Hole, Extra }
+
+priv struct Outline { priv points: Vec<Point>, priv role: Role, priv of: u64, priv envelope: Rect }
+
+/// The rings of a polygon or multipolygon. A hole that doesn't meet its shell gets the role `Extra`.
+priv fn rings_in(g: Geom, i: u64) -> Vec<Outline> fails { NonFinite, RelateError, Error, RepairError } {
+    let out: Vec<Outline> = []
+    let of: u64 = 0
+    for e in g.elems[i..g.elems[i].end] {
+        if e.kind != .Polygon || e.is_empty { continue }
+        let shell = out.len()
+        for k in 0..e.ring_count {
+            let r = g.rings[e.first_ring + k]
+            let points = clean_ring(g, r)
+            // As in GEOS, a ring that lost its first point, and so its end, covers nothing.
+            if points.is_empty() || !same(points[0], points[points.len() - 1]) {
+                if k == 0 { break }
+                continue
+            }
+            out.push(Outline { points, role: if k == 0 { .Shell } else { .Hole }, of, envelope: r.envelope })
+        }
+        of += 1
+        if out.len() <= shell + 1 { continue }
+        let whole = geom_of_outline(out[shell])?
+        // Without an area in its shell, a polygon has none.
+        if whole.elems[0].is_empty {
+            out.truncate(shell)
+            continue
+        }
+        let area = whole.prepare()
+        // A spike thinner than the rounding can get lost here, and then a hole that touches the shell only there is outside it.
+        for k in shell + 1..out.len() { if !area.intersects(geom_of_outline(out[k])?)? { out[k].role = .Extra } }
+    }
+    out
+}
+
+/// The area that one ring winds around.
+priv fn geom_of_outline(o: Outline) -> Geom fails { NonFinite, RelateError, Error, RepairError } {
+    let to = Builder.new()
+    to.begin(.MultiPolygon)?
+    for p in area_of([Outline { points: o.points.clone(), role: .Shell, of: 0, envelope: o.envelope }])? {
+        to.begin(.Polygon)?
+        for r in p { add_ring_of(mut to, r)? }
+        to.end()?
+    }
+    to.end()?
+    Builder.finish(move to)?
+}
+
+/// How many times the ring goes around `q`, counter-clockwise.
+priv fn winding(q: Point, ring: [Point]) -> i64 fails { NonFinite } {
+    let n: i64 = 0
+    for i in 1..ring.len() {
+        let a = ring[i - 1]
+        let b = ring[i]
+        if a.y <= q.y {
+            if b.y > q.y && orientation(a, b, q)? > 0 { n += 1 }
+        } else if b.y <= q.y && orientation(a, b, q)? < 0 {
+            n -= 1
+        }
+    }
+    n
+}
+
+/// A part of a ring. The ring goes `count` times from `a` to `b`, which is the greater point, and a negative count is the way back.
+@derive(Copy)
+priv struct Piece { priv a: Point, priv b: Point, priv ring: u64, priv count: i64 }
+
+priv fn piece(a: Point, b: Point, ring: u64, count: i64) -> Piece {
+    if compare_points(a, b) == .Greater { Piece { a: b, b: a, ring, count: -count } } else { Piece { a, b, ring, count } }
+}
+
+priv fn compare_pieces(p: Piece, q: Piece) -> Ordering {
+    let c = compare_points(p.a, q.a)
+    if c != .Equal { return c }
+    let d = compare_points(p.b, q.b)
+    if d == .Equal { p.ring.cmp(q.ring) } else { d }
+}
+
+/// Sorts the pieces, and joins equal ones of the same ring.
+priv fn merge(mut pieces: Vec<Piece>) {
+    pieces.sort_by { p, q => compare_pieces(p, q) }
+    let n: u64 = 0
+    for i in 0..pieces.len() {
+        if n > 0 && compare_pieces(pieces[n - 1], pieces[i]) == .Equal {
+            pieces[n - 1].count += pieces[i].count
+            continue
+        }
+        pieces[n] = pieces[i]
+        n += 1
+    }
+    pieces.truncate(n)
+}
+
+/// A point where segment `edge` has to be cut.
+@derive(Copy)
+priv struct Cut { priv edge: u64, priv at: Point, priv along: f64 }
+
+priv fn cut(e: Piece, edge: u64, at: Point) -> Cut {
+    Cut { edge, at, along: (at.x - e.a.x) * (e.b.x - e.a.x) + (at.y - e.a.y) * (e.b.y - e.a.y) }
+}
+
+/// How often the edges are cut. Rounding moves a cut, so that an edge can then cross another one.
+priv const MAX_ROUNDS: u64 = 8
+
+/// The grids for edges that cross again and again, because they are almost parallel: the number of steps up to the largest
+/// coordinate. On the first one a point moves by less than one part in 1e12.
+priv const GRIDS: [f64; 2] = [1099511627776.0, 68719476736.0]
+
+/// The pieces of the rings, which meet only at their ends.
+priv fn cut_rings(rings: [Outline]) -> Vec<Piece> fails { NonFinite, RepairError } {
+    let pieces = pieces_of(rings, 0.0)
+    if cut_all(mut pieces, 0.0)? { return pieces }
+    let most = 0.0
+    for r in rings { for q in r.points { most = std.num.max(most, std.num.max(q.x.abs(), q.y.abs())) } }
+    // A power of 2, so that the points of the grid are exact.
+    let top = 1.0
+    while top < most { top *= 2.0 }
+    while top / 2.0 >= most { top /= 2.0 }
+    for steps in GRIDS {
+        let grid = top / steps
+        let snapped = pieces_of(rings, grid)
+        if cut_all(mut snapped, grid)? { return snapped }
+    }
+    fail RepairError.Unsettled
+}
+
+/// The point of the grid next to `q`. The grid 0 has all points.
+priv fn snap(q: Point, grid: f64) -> Point {
+    if grid == 0.0 { q } else { Point { x: (q.x / grid).round() * grid, y: (q.y / grid).round() * grid } }
+}
+
+priv fn pieces_of(rings: [Outline], grid: f64) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    for r in 0..rings.len() {
+        for i in 1..rings[r].points.len() {
+            let a = snap(rings[r].points[i - 1], grid)
+            let b = snap(rings[r].points[i], grid)
+            if !same(a, b) { out.push(piece(a, b, r, 1)) }
+        }
+    }
+    out
+}
+
+/// Cuts the pieces until they meet only at their ends. False if that takes too many rounds.
+priv fn cut_all(mut pieces: Vec<Piece>, grid: f64) -> bool fails { NonFinite } {
+    for _ in 0..MAX_ROUNDS {
+        merge(mut pieces)
+        // The first piece of each edge.
+        let firsts = [i for i in 0..pieces.len() if i == 0 || !is_same_edge(pieces[i - 1], pieces[i])]
+        let edges = [pieces[i] for i in firsts]
+        let t = tree_over([grown(chain_envelope(e.a, e.b), grid) for e in edges], true)
+        let cuts: Vec<Cut> = []
+        for k in 0..t.leaf_count { find_cuts(edges, t, k, t.nodes.len() - 1, grid, mut cuts)? }
+        if cuts.is_empty() { return true }
+        // Along the edge: a rounded cut lies beside it, so the order of the points isn't enough.
+        cuts.sort_by { x, y =>
+            if x.edge != y.edge { x.edge.cmp(y.edge) } else {
+                if x.along < y.along { .Less } else if x.along > y.along { .Greater } else { compare_points(x.at, y.at) }
+            }
+        }
+        let next: Vec<Piece> = []
+        let c: u64 = 0
+        for e in 0..edges.len() {
+            let from = c
+            while c < cuts.len() && cuts[c].edge == e { c += 1 }
+            for i in firsts[e]..(if e + 1 < firsts.len() { firsts[e + 1] } else { pieces.len() }) {
+                let p = pieces[i]
+                let a = p.a
+                for x in cuts[from..c] {
+                    if !same(a, x.at) { next.push(piece(a, x.at, p.ring, p.count)) }
+                    a = x.at
+                }
+                if !same(a, p.b) { next.push(piece(a, p.b, p.ring, p.count)) }
+            }
+        }
+        std.mem.swap(mut pieces, mut next)
+    }
+    false
+}
+
+priv fn is_same_edge(p: Piece, q: Piece) -> bool { same(p.a, q.a) && same(p.b, q.b) }
+
+priv fn grown(r: Rect, by: f64) -> Rect { Rect { x0: r.x0 - by, y0: r.y0 - by, x1: r.x1 + by, y1: r.y1 + by } }
+
+/// The cuts that leaf `k` and the later leaves below node `n` make in each other.
+priv fn find_cuts(edges: [Piece], t: Tree, k: u64, n: u64, grid: f64, mut cuts: Vec<Cut>) fails { NonFinite } {
+    if n <= k || !rects_meet(t.nodes[n].envelope, t.nodes[k].envelope) { return }
+    if !t.nodes[n].is_leaf {
+        for m in t.nodes[n].first..t.nodes[n].end { find_cuts(edges, t, k, m, grid, mut cuts)? }
+        return
+    }
+    let i = t.nodes[k].first
+    let j = t.nodes[n].first
+    if grid > 0.0 {
+        let before = cuts.len()
+        for (e, f) in [(i, j), (j, i)] {
+            for q in [edges[f].a, edges[f].b] { if is_beside(q, edges[e], grid) { cuts.push(cut(edges[e], e, q)) } }
+        }
+        // A crossing next to an end would else move along the edge by one step in each round.
+        if cuts.len() > before { return }
+    }
+    let c = contacts(edges[i].a, edges[i].b, edges[j].a, edges[j].b)?
+    for exact in c.points[0..c.count] {
+        let q = snap(exact, grid)
+        if grid > 0.0 { for e in [i, j] { q = held_in(q, edges[e]) } }
+        for e in [i, j] { if !same(q, edges[e].a) && !same(q, edges[e].b) { cuts.push(cut(edges[e], e, q)) } }
+    }
+}
+
+/// `q`, or the end of `e` that it lies beyond. Else the same cut would come back in each round.
+priv fn held_in(q: Point, e: Piece) -> Point {
+    let along = cut(e, 0, q).along
+    if along <= 0.0 { e.a } else if along >= cut(e, 0, e.b).along { e.b } else { q }
+}
+
+/// Whether `q`, which isn't an end of `e`, is at most half a step of the grid away from it.
+priv fn is_beside(q: Point, e: Piece, grid: f64) -> bool {
+    if same(q, e.a) || same(q, e.b) { return false }
+    let dx = e.b.x - e.a.x
+    let dy = e.b.y - e.a.y
+    let x = q.x - e.a.x
+    let y = q.y - e.a.y
+    let size = dx * dx + dy * dy
+    let along = x * dx + y * dy
+    if along <= 0.0 || along >= size { return false }
+    let off = x * dy - y * dx
+    off * off <= size * grid * grid / 4.0
+}
+
+/// The edges as a graph. Edge `e` gives the half edge `2 e` from its `a` to its `b`, and `2 e + 1` for the way back.
+priv struct Graph {
+    priv pieces: Vec<Piece>,
+    /// The pieces of edge `e` are `first[e]..first[e + 1]`.
+    priv first: Vec<u64>,
+    priv points: Vec<Point>,
+    /// The point where each half edge starts.
+    priv from: Vec<u64>,
+    /// The half edges from point `p`, counter-clockwise, are `out[start[p]..start[p + 1]]`.
+    priv out: Vec<u64>,
+    priv start: Vec<u64>,
+    /// The place of each half edge in `out`.
+    priv place: Vec<u64>,
+}
+
+priv fn index_of_point(points: [Point], q: Point) -> u64 {
+    let lo: u64 = 0
+    let hi = points.len()
+    while hi - lo > 1 {
+        let mid = (lo + hi) / 2
+        if compare_points(points[mid], q) == .Greater { hi = mid } else { lo = mid }
+    }
+    lo
+}
+
+priv fn graph_of(move pieces: Vec<Piece>) -> Graph fails { NonFinite, RelateError } {
+    let first = [i for i in 0..pieces.len() if i == 0 || !is_same_edge(pieces[i - 1], pieces[i])]
+    let all: Vec<Point> = []
+    for i in first {
+        all.push(pieces[i].a)
+        all.push(pieces[i].b)
+    }
+    all.sort_by { p, q => compare_points(p, q) }
+    let points: Vec<Point> = []
+    for q in all { if points.is_empty() || !same(q, points[points.len() - 1]) { points.push(q) } }
+    let from: Vec<u64> = []
+    let start = Vec.filled<u64>(points.len() + 1, 0)
+    for i in first {
+        for q in [pieces[i].a, pieces[i].b] {
+            let p = index_of_point(points, q)
+            from.push(p)
+            start[p + 1] += 1
+        }
+    }
+    for p in 0..points.len() { start[p + 1] += start[p] }
+    let next = start.clone()
+    let out = Vec.filled<u64>(from.len(), 0)
+    for h in 0..from.len() {
+        out[next[from[h]]] = h
+        next[from[h]] += 1
+    }
+    // An insertion sort: few edges meet in most points.
+    // shortcut: this takes long if thousands of edges meet in one point.
+    for p in 0..points.len() {
+        for i in start[p] + 1..start[p + 1] {
+            let k = i
+            while k > start[p] && compare_angles(points[p], points[from[out[k - 1] ^ 1]], points[from[out[k] ^ 1]])? > 0 {
+                let h = out[k]
+                out[k] = out[k - 1]
+                out[k - 1] = h
+                k -= 1
+            }
+        }
+    }
+    let place = Vec.filled<u64>(from.len(), 0)
+    for k in 0..out.len() { place[out[k]] = k }
+    first.push(pieces.len())
+    Graph { pieces, first, points, from, out, start, place }
+}
+
+/// The next half edge clockwise around the same point.
+priv fn clockwise(g: Graph, h: u64) -> u64 {
+    let p = g.from[h]
+    let k = g.place[h]
+    g.out[if k == g.start[p] { g.start[p + 1] - 1 } else { k - 1 }]
+}
+
+/// Where the walk over the faces is: the winding numbers, and what follows from them.
+priv struct Walk {
+    priv windings: Vec<i64>,
+    /// For each polygon, whether its shell winds around the place, and how many holes do.
+    priv in_shell: Vec<bool>,
+    priv holes: Vec<u64>,
+    /// The number of polygons and extra shells that cover the place.
+    priv covers: u64,
+}
+
+priv fn is_covered(w: Walk, of: u64) -> bool { w.in_shell[of] && w.holes[of] == 0 }
+
+priv fn wind(mut w: Walk, o: Outline, ring: u64, by: i64) {
+    let was = w.windings[ring] != 0
+    w.windings[ring] += by
+    let is = w.windings[ring] != 0
+    if was == is { return }
+    if o.role == .Extra {
+        if is { w.covers += 1 } else { w.covers -= 1 }
+        return
+    }
+    let was_covered = is_covered(w, o.of)
+    if o.role == .Shell { w.in_shell[o.of] = is } else if is { w.holes[o.of] += 1 } else { w.holes[o.of] -= 1 }
+    let is_now = is_covered(w, o.of)
+    if is_now && !was_covered { w.covers += 1 }
+    if was_covered && !is_now { w.covers -= 1 }
+}
+
+/// Moves the walk from the left of half edge `h` to its right.
+priv fn step_over(mut w: Walk, g: Graph, rings: [Outline], h: u64) {
+    for p in g.pieces[g.first[h / 2]..g.first[h / 2 + 1]] {
+        // The place on the left of a ring has one turn more than that on its right.
+        wind(mut w, rings[p.ring], p.ring, if h % 2 == 0 { -p.count } else { p.count })
+    }
+}
+
+/// Whether the area is on the left of each half edge.
+priv fn sides_of(g: Graph, rings: [Outline]) -> Vec<bool> fails { NonFinite } {
+    let n = g.from.len()
+    let is_in = Vec.filled<bool>(n, false)
+    let is_done = Vec.filled<bool>(n, false)
+    let of: u64 = 0
+    for o in rings { of = std.num.max(of, o.of + 1) }
+    let w = Walk {
+        windings: Vec.filled<i64>(rings.len(), 0),
+        in_shell: Vec.filled<bool>(of, false),
+        holes: Vec.filled<u64>(of, 0),
+        covers: 0,
+    }
+    let is_seen = Vec.filled<bool>(g.points.len(), false)
+    let has_ring = Vec.filled<bool>(rings.len(), false)
+    for p in 0..g.points.len() {
+        if is_seen[p] { continue }
+        // The points are in order, so this is the leftmost point of a new connected part.
+        let part: Vec<u64> = [p]
+        let at: u64 = 0
+        is_seen[p] = true
+        let own: Vec<u64> = []
+        while at < part.len() {
+            for h in g.out[g.start[part[at]]..g.start[part[at] + 1]] {
+                for x in g.pieces[g.first[h / 2]..g.first[h / 2 + 1]] {
+                    if !has_ring[x.ring] {
+                        has_ring[x.ring] = true
+                        own.push(x.ring)
+                    }
+                }
+                let q = g.from[h ^ 1]
+                if !is_seen[q] {
+                    is_seen[q] = true
+                    part.push(q)
+                }
+            }
+            at += 1
+        }
+        // The other rings don't meet this part, so it lies on one side of each.
+        let around: Vec<(u64, i64)> = []
+        for r in 0..rings.len() {
+            if has_ring[r] || !rect_has(rings[r].envelope, g.points[p]) { continue }
+            let turns = winding(g.points[p], rings[r].points)?
+            if turns != 0 { around.push((r, turns)) }
+        }
+        for r in own { has_ring[r] = false }
+        for (r, turns) in around { wind(mut w, rings[r], r, turns) }
+        walk_part(mut w, g, rings, outer_edge(g, p), mut is_in, mut is_done)
+        for (r, turns) in around { wind(mut w, rings[r], r, -turns) }
+    }
+    is_in
+}
+
+/// The half edge from `p`, the leftmost point of its part, that has the outside on its left.
+priv fn outer_edge(g: Graph, p: u64) -> u64 {
+    // All edges go to the right. The last one that goes up or level, or else the last one, has nothing above it.
+    let last = g.out[g.start[p + 1] - 1]
+    for k in g.start[p]..g.start[p + 1] {
+        let h = g.out[k]
+        if g.points[g.from[h ^ 1]].y >= g.points[p].y { last = h }
+    }
+    last
+}
+
+/// Visits all faces of a part, from the one on the left of `h`. The walk is there before and after.
+priv fn walk_part(mut w: Walk, g: Graph, rings: [Outline], h: u64, mut is_in: Vec<bool>, mut is_done: Vec<bool>) {
+    // The half edges of the faces on the way here, and for each face the one by which the walk came in.
+    let stack: Vec<(u64, u64)> = [(h, h)]
+    mark_face(w, g, h, mut is_in, mut is_done)
+    while !stack.is_empty() {
+        let last = stack.len() - 1
+        let (at, came) = stack[last]
+        // Marked for good once the walk has looked over this edge.
+        if !is_done[at ^ 1] {
+            step_over(mut w, g, rings, at)
+            mark_face(w, g, at ^ 1, mut is_in, mut is_done)
+            stack.push((at ^ 1, at ^ 1))
+            continue
+        }
+        let next = clockwise(g, at ^ 1)
+        stack[last] = (next, came)
+        if next != came { continue }
+        stack.truncate(last)
+        if !stack.is_empty() { step_over(mut w, g, rings, came) }
+    }
+}
+
+priv fn mark_face(w: Walk, g: Graph, from: u64, mut is_in: Vec<bool>, mut is_done: Vec<bool>) {
+    let h = from
+    loop {
+        is_in[h] = w.covers > 0
+        is_done[h] = true
+        h = clockwise(g, h ^ 1)
+        if h == from { return }
+    }
+}
+
+/// Twice the area of a closed ring, positive if it turns counter-clockwise.
+priv fn turned_area(r: [Point]) -> f64 {
+    let sum = 0.0
+    for i in 1..r.len() {
+        sum += (r[i - 1].x - r[0].x) * (r[i].y - r[0].y) - (r[i].x - r[0].x) * (r[i - 1].y - r[0].y)
+    }
+    sum
+}
+
+priv fn is_ring_ccw(r: [Point]) -> bool fails { NonFinite } { is_ccw([q.x for q in r].view_of(), [q.y for q in r].view_of())? }
+
+priv fn outline_box(r: [Point]) -> Rect {
+    let box = Rect { x0: r[0].x, y0: r[0].y, x1: r[0].x, y1: r[0].y }
+    for q in r { box = joined(box, Rect { x0: q.x, y0: q.y, x1: q.x, y1: q.y }) }
+    box
+}
+
+priv struct Loop { priv points: Vec<Point>, priv box: Rect, priv size: f64, priv holes: Vec<Vec<Point>> }
+
+/// The polygons that the rings cover, each with its shell first.
+priv fn area_of(rings: [Outline]) -> Vec<Vec<Vec<Point>>> fails { NonFinite, RelateError, RepairError } {
+    let pieces = cut_rings(rings)?
+    if pieces.is_empty() { return [] }
+    let g = graph_of(move pieces)?
+    let is_in = sides_of(g, rings)?
+    let shells: Vec<Loop> = []
+    // Holes that don't touch the shell around them.
+    let free: Vec<Vec<Point>> = []
+    let is_used = Vec.filled<bool>(is_in.len(), false)
+    // The place of each point in the way so far, plus 1.
+    let seen = Vec.filled<u64>(g.points.len(), 0)
+    for from in 0..is_in.len() {
+        if is_used[from] || !is_in[from] || is_in[from ^ 1] { continue }
+        // Around the area, with the area on the left. The way can pass a point again: each such loop is a ring of its own.
+        let way: Vec<u64> = [g.from[from]]
+        seen[g.from[from]] = 1
+        let found: Vec<Vec<Point>> = []
+        let h = from
+        loop {
+            is_used[h] = true
+            let to = g.from[h ^ 1]
+            if seen[to] > 0 {
+                let first = seen[to] - 1
+                let ring = [g.points[p] for p in way[first..]]
+                ring.push(g.points[to])
+                found.push(ring)
+                for p in way[first + 1..] { seen[p] = 0 }
+                way.truncate(first + 1)
+            } else {
+                way.push(to)
+                seen[to] = way.len()
+            }
+            h = clockwise(g, h ^ 1)
+            while is_in[h ^ 1] || !is_in[h] { h = clockwise(g, h) }
+            if h == from { break }
+        }
+        for p in way { seen[p] = 0 }
+        let shell: Option<u64> = .None
+        for i in 0..found.len() { if is_ring_ccw(found[i])? { shell = .Some(i) } }
+        let holes: Vec<Vec<Point>> = []
+        for i in 0..found.len() { if shell != .Some(i) { holes.push(found[i].clone()) } }
+        if shell is .Some(i) {
+            let points = found[i].clone()
+            let box = outline_box(points)
+            let size = turned_area(points)
+            shells.push(Loop { points, box, size, holes })
+        } else {
+            for x in holes { free.push(x.clone()) }
+        }
+    }
+    if !free.is_empty() {
+        let t = tree_over([s.box for s in shells], true)
+        if shells.is_empty() { fail RepairError.Unsettled }
+        let near: Vec<u64> = []
+        for hole in free {
+            near.clear()
+            find_covering(t, t.nodes.len() - 1, outline_box(hole), mut near)
+            let best: Option<u64> = .None
+            for k in near {
+                if best is .Some(b) && shells[b].size <= shells[k].size { continue }
+                if is_outline_in(hole, shells[k].points)? { best = .Some(k) }
+            }
+            let .Some(k) = best else { fail RepairError.Unsettled }
+            shells[k].holes.push(hole.clone())
+        }
+    }
+    let out: Vec<Vec<Vec<Point>>> = []
+    for s in shells {
+        let p: Vec<Vec<Point>> = [s.points.clone()]
+        for x in s.holes { p.push(x.clone()) }
+        out.push(p)
+    }
+    out
+}
+
+/// Whether a ring lies in another one. Their edges don't cross, and they aren't equal.
+priv fn is_outline_in(r: [Point], outer: [Point]) -> bool fails { NonFinite } {
+    let xs = [q.x for q in outer]
+    let ys = [q.y for q in outer]
+    for q in r {
+        let l = locate_in_long_ring(q, xs, ys)?
+        if l != .Boundary { return l == .Interior }
+    }
+    false
+}

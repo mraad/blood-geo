@@ -84,13 +84,23 @@ priv fn errors() needs { std.sys.Stdio } fails { geo.Error, std.sys.IoError } {
     }
 }
 
-pub fn main() -> u8 fails { geo.Error, geo.RelateError, std.sys.IoError } {
+/// Checks a geometry, and repairs one that isn't valid. No other call repairs anything.
+priv fn repair() needs { std.sys.Stdio } fails { geo.Error, geo.RelateError, geo.RepairError, std.sys.IoError } {
+    let degrees = geo.Rect { x0: -180.0, y0: -90.0, x1: 180.0, y1: 90.0 }
+    let bow_tie = shape(.Polygon, [0.0, 0.0, 2.0, 2.0, 2.0, 0.0, 0.0, 2.0, 0.0, 0.0])?
+    let fixed = bow_tie.repair()?
+    std.sys.Stdio.write_out("bow tie: in range ${bow_tie.fits(degrees)}, valid ${bow_tie.is_valid()?}\n")?
+    std.sys.Stdio.write_out("repaired: ${fixed.elems()[0].kind}, valid ${fixed.is_valid()?}\n")?
+}
+
+pub fn main() -> u8 fails { geo.Error, geo.RelateError, geo.RepairError, std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         predicates()?
         many_points()?
         join()?
         wkb()?
         errors()?
+        repair()?
         0
     }
 }

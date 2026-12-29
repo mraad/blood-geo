@@ -11,3 +11,5 @@ wkb: the tree is in the park: true
 wkb: 20 of 21 bytes: Error.BadLength
 open ring: Error.NotClosed
 infinite line: RelateError.NonFinite
+bow tie: in range true, valid false
+repaired: Kind.MultiPolygon, valid true

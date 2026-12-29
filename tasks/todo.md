@@ -11,3 +11,5 @@
 - [x] `docs/index.html` as a private Artifact: https://claude.ai/artifact/7co4k6iGbKkXq95zqMmhhA
 - [x] Public repository
 - [x] `geo` 0.1.1: segment pairs with separate boxes are left out sooner. Compared and measured on four machines (`results/geo-0.1.1.md`)
+- [x] Range check (`fits`), `is_valid` and `repair`, each a call of its own (`results/repair.md`)
+- [ ] The comparison of `is_valid` and `repair` on x86-64 Linux, and their times against GEOS
