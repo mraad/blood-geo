@@ -111,7 +111,7 @@ They need GEOS 3.15.1, and [zenc-geo](https://github.com/mraad/zenc-geo) (with t
 - [Benchmarks](docs/benchmarks.md): all times on four processors
 - [Known GEOS cases](docs/known.md): what the comparison does where GEOS is wrong or crashes
 - [Notes about Blood](docs/blood-notes.md): what we learned about the language
-- Reports: [smoke test](results/smoke.md), phases [1](results/phase1.md), [2](results/phase2.md), [3](results/phase3.md), [4](results/phase4.md), [5](results/phase5.md) and [6](results/phase6.md)
+- Reports: [smoke test](results/smoke.md), phases [1](results/phase1.md), [2](results/phase2.md), [3](results/phase3.md), [4](results/phase4.md), [5](results/phase5.md), [6](results/phase6.md), and [geo 0.1.1](results/geo-0.1.1.md)
 
 Related projects: [zenc-geo](https://github.com/mraad/zenc-geo), [rattle-geo](https://github.com/mraad/rattle-geo) and [hare-geo](https://github.com/mraad/hare-geo).
 
