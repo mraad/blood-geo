@@ -1,9 +1,10 @@
 # Benchmarks
 
-Measured on 2026-12-28 with Blood 0.0.25 and GEOS 3.15.1. All rows are in the CSV files of [`results/`](../results):
-`phase6-mac.csv`, `phase6-xeon-e5.csv` (Intel, Linux), `phase6-gb10.csv` (NVIDIA GB10) and `phase6-xeon-w.csv` (Intel, Windows). The files of phase 5 have the times before phase 6.
+Measured on 2026-12-28 with `geo` 0.1.1, Blood 0.0.25 and GEOS 3.15.1. All rows are in the CSV files of [`results/`](../results):
+`geo-0.1.1-mac.csv`, `geo-0.1.1-xeon-e5.csv` (Intel, Linux), `geo-0.1.1-gb10.csv` (NVIDIA GB10) and `geo-0.1.1-xeon-w.csv` (Intel, Windows). The files of phase 6 have the
+times before 0.1.1, and those of phase 5 the times before phase 6.
 
-**Contents:** [Main results](#main-results) · [Machines](#machines) · [Method](#method) · [Join and points](#join-and-points) · [Threads](#threads) · [Where Blood is slower](#where-blood-is-slower) · [What phase 6 gained](#what-phase-6-gained) · [Memory, size and build time](#memory-size-and-build-time) · [Spread](#spread) · [Limits](#limits) · [Repeat it](#repeat-it) · [All times](#all-times-in-ms)
+**Contents:** [Main results](#main-results) · [Machines](#machines) · [Method](#method) · [Join and points](#join-and-points) · [Threads](#threads) · [Where Blood is slower](#where-blood-is-slower) · [What 0.1.1 gained](#what-011-gained) · [What phase 6 gained](#what-phase-6-gained) · [Memory, size and build time](#memory-size-and-build-time) · [Spread](#spread) · [Limits](#limits) · [Repeat it](#repeat-it) · [All times](#all-times-in-ms)
 
 ## Main results
 
@@ -11,15 +12,15 @@ A ratio is the time of Blood divided by that of the other program. Below 1, Bloo
 
 | | Apple M4 Max | Intel Xeon E5-1620 v3 | NVIDIA GB10 | Intel Xeon W-2133, Windows |
 |---|---:|---:|---:|---:|
-| Faster than GEOS | 60 of 60 rows | 56 of 58 rows | 58 of 60 rows | 59 of 60 rows |
-| Blood / GEOS, median | 0.29 | 0.35 | 0.34 | 0.33 |
-| Blood / GEOS, lowest to highest | 0.14 to 1.00 | 0.08 to 1.25 | 0.16 to 1.41 | 0.11 to 1.13 |
-| Faster than Zen C | 41 of 60 rows | 38 of 58 rows | 38 of 60 rows | 42 of 60 rows |
-| Blood / Zen C, median | 0.78 | 0.84 | 0.77 | 0.92 |
-| Blood / Zen C, lowest to highest | 0.27 to 1.77 | 0.25 to 1.47 | 0.33 to 1.69 | 0.17 to 1.35 |
+| Faster than GEOS | 60 of 60 rows | 57 of 58 rows | 58 of 60 rows | 59 of 60 rows |
+| Blood / GEOS, median | 0.29 | 0.35 | 0.33 | 0.32 |
+| Blood / GEOS, lowest to highest | 0.14 to 0.92 | 0.08 to 1.17 | 0.15 to 1.28 | 0.11 to 1.12 |
+| Faster than Zen C | 42 of 60 rows | 38 of 58 rows | 39 of 60 rows | 42 of 60 rows |
+| Blood / Zen C, median | 0.77 | 0.82 | 0.73 | 0.91 |
+| Blood / Zen C, lowest to highest | 0.27 to 1.72 | 0.25 to 1.44 | 0.32 to 1.53 | 0.17 to 1.30 |
 
 - Blood, Zen C and GEOS gave the same checksum in every row, and the four machines gave the same checksums as each other.
-- Zen C has the same method, but not the improvements of phase 6. They would help it too, so its ratio doesn't compare the languages alone.
+- Zen C has the same method, but not the improvements of phase 6 and 0.1.1. They would help it too, so its ratio doesn't compare the languages alone.
 - Rust `geo` ran only on the Mac. It is faster in 4 of 60 rows, all with 10 vertices. It doesn't promise the answers of GEOS.
 
 ## Machines
@@ -50,11 +51,11 @@ points, one thread:
 
 | Workload | M4 Max | Xeon E5 | GB10 | Xeon W, Windows |
 |---|---:|---:|---:|---:|
-| join of every pair | 354.34 | 1008.30 | 277.43 | 741.25 |
-| join | 4.66 | 12.45 | 5.80 | 14.36 |
-| build points | 0.79 | 1.67 | 0.72 | 1.94 |
-| one zone | 0.43 | 1.31 | 0.42 | 1.34 |
-| one zone contains_point | 0.35 | 1.20 | 0.37 | 1.10 |
+| join of every pair | 361.31 | 1023.31 | 278.57 | 726.71 |
+| join | 4.83 | 12.55 | 5.86 | 14.10 |
+| build points | 0.81 | 1.68 | 0.72 | 1.97 |
+| one zone | 0.45 | 1.32 | 0.42 | 1.33 |
+| one zone contains_point | 0.36 | 1.20 | 0.37 | 1.10 |
 
 - `geo.join` includes the time to make its tree. It found the same 9,043 pairs as the test of every pair.
 - `contains_point` saves most where the points aren't geometries yet: then the row "build points" is saved too.
@@ -65,12 +66,12 @@ points, one thread:
 
 | Threads | M4 Max, `intersects` | M4 Max, `relate` | Xeon E5, `intersects` | Xeon E5, `relate` | GB10, `intersects` | GB10, `relate` | Xeon W, `intersects` | Xeon W, `relate` |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 68.1 (1.0×) | 276.2 (1.0×) | 202.6 (1.0×) | 754.3 (1.0×) | 78.4 (1.0×) | 317.6 (1.0×) | 213.1 (1.0×) | 752.3 (1.0×) |
-| 4 | 17.8 (3.8×) | 75.9 (3.6×) | 56.8 (3.6×) | 196.6 (3.8×) | 19.3 (4.1×) | 82.0 (3.9×) | 53.8 (4.0×) | 199.3 (3.8×) |
-| 6 |  |  |  |  |  |  | 35.5 (6.0×) | 133.6 (5.6×) |
-| 8 | 9.2 (7.4×) | 40.1 (6.9×) | 41.0 (4.9×) | 160.9 (4.7×) | 10.1 (7.7×) | 43.2 (7.3×) |  |  |
-| 10 |  |  |  |  | 9.5 (8.3×) | 35.6 (8.9×) |  |  |
-| 12 | 6.7 (10.2×) | 29.1 (9.5×) |  |  |  |  | 27.6 (7.7×) | 107.2 (7.0×) |
+| 1 | 70.1 (1.0×) | 275.8 (1.0×) | 205.0 (1.0×) | 752.1 (1.0×) | 75.7 (1.0×) | 311.5 (1.0×) | 213.7 (1.0×) | 748.7 (1.0×) |
+| 4 | 17.4 (4.0×) | 74.4 (3.7×) | 52.0 (3.9×) | 196.3 (3.8×) | 19.5 (3.9×) | 81.6 (3.8×) | 55.3 (3.9×) | 198.6 (3.8×) |
+| 6 |  |  |  |  |  |  | 40.5 (5.3×) | 133.8 (5.6×) |
+| 8 | 9.3 (7.6×) | 40.5 (6.8×) | 40.9 (5.0×) | 159.9 (4.7×) | 10.0 (7.6×) | 42.6 (7.3×) |  |  |
+| 10 |  |  |  |  | 9.0 (8.4×) | 35.2 (8.9×) |  |  |
+| 12 | 6.6 (10.6×) | 28.0 (9.9×) |  |  |  |  | 27.4 (7.8×) | 106.3 (7.0×) |
 
 - The Xeon E5 has 4 cores. Its 8 threads share them, so 8 threads gain little over 4.
 - With 8 or more threads on the GB10, Zen C and GEOS lose time, probably because their equal shares of work also go to slow cores. Blood takes work in
@@ -78,12 +79,38 @@ points, one thread:
 
 ## Where Blood is slower
 
-- **Than GEOS:** some prepared calls with 10 vertices. On the Linux machines these are `intersects` and `contains` of `polygon-small`, on Windows
-  `contains` of `polygon-points`. They take 0.07 to 0.54 µs each.
-- **Than Zen C:** a third of the rows, most of them with 10 vertices. Blood checks indexes and overflow, and `geo` makes new lists in each call, about 11 for a
-  small `relate`, where Zen C uses its memory again. We didn't measure the share of each.
-- **Than Rust `geo`:** four plain rows with 10 vertices, by a factor of up to 2.
+- **Than GEOS:** some prepared calls with 10 vertices: `contains` of `polygon-small` on the Linux machines, there also `intersects` on the GB10, and `contains` of
+  `polygon-points` on Windows. They take 0.07 to 0.51 µs each.
+- **Than Zen C:** about a third of the rows, more than half of them with 10 vertices. See [below](#why-zen-c-is-faster-with-10-vertices).
+- **Than Rust `geo`:** four plain rows with 10 vertices, by a factor of up to 2.3.
 - **Loading** takes about 3 to 25 % longer (two measurements) than before phase 6, because the direction of each ring is now found once at the start and not in each call.
+
+### Why Zen C is faster with 10 vertices
+
+We examined `relate` for two polygons with 10 vertices, before 0.1.1:
+
+- On the Mac, Blood needs about 13,500 instructions for a pair and Zen C about 9,060. Both do about the same number of instructions per cycle, so the
+  difference is more work and not slower memory.
+- The largest differences are in finding where the edges meet and in locating a vertex in the other polygon. We don't know the cause of the second one.
+- Overflow checks aren't the cause: without them Blood needs 0.3 % fewer instructions. Blood can't leave out index checks, so we didn't measure those.
+- New lists are a small part at most. A test version used its memory again, with 1 allocation for a `relate` in place of 10. It was slower, because it had to
+  set up and move that memory in each call. Without that cost, we estimate a gain of 5 % at most.
+- `--lto full` takes 6 % less time on the GB10 for the rows with 10 vertices, but a plain point in a polygon took 20 % more. The times here are without it.
+
+## What 0.1.1 gained
+
+Two segments whose boxes don't meet are now left out before the call that compares them. Geometric mean of the time after divided by the time before, rows with
+one thread:
+
+| Vertices | Apple M4 Max | Intel Xeon E5-1620 v3 | NVIDIA GB10 | Intel Xeon W-2133, Windows |
+|---:|---:|---:|---:|---:|
+| 10 | 0.95 | 0.97 | 0.94 | 0.97 |
+| 100 | 0.99 | 1.00 | 0.99 | 1.00 |
+| 1,000 | 0.97 | 0.99 | 0.98 | 0.99 |
+| 10,000 | 0.97 | 0.99 | 0.98 | 0.99 |
+| All | 0.97 | 0.99 | 0.97 | 0.99 |
+
+The two versions were measured at different times of the same day, so a difference of 1 or 2 % says little.
 
 ## What phase 6 gained
 
@@ -110,7 +137,7 @@ Geometric mean of the time after divided by the time before, rows with one threa
 
 ## Memory, size and build time
 
-Peak memory of the benchmark program with 1 pass, file included:
+Measured in phase 6. Peak memory of the benchmark program with 1 pass, file included:
 
 | | Blood | Zen C | GEOS | Rust `geo` |
 |---|---:|---:|---:|---:|
@@ -137,13 +164,13 @@ How much the smaller time of one round is above that of the other, highest value
 
 | | Blood | Zen C | GEOS | Rust `geo` |
 |---|---:|---:|---:|---:|
-| Apple M4 Max | 15.9 % | 18.5 % | 7.3 % | 5.7 % |
-| Intel Xeon E5-1620 v3 | 3.6 % | 4.4 % | 12.7 % |  |
-| NVIDIA GB10 | 6.1 % | 2.7 % | 5.4 % |  |
-| Intel Xeon W-2133, Windows | 5.0 % | 6.6 % | 398.9 % |  |
+| Apple M4 Max | 13.7 % | 21.5 % | 6.1 % | 8.9 % |
+| Intel Xeon E5-1620 v3 | 7.1 % | 4.4 % | 7.6 % |  |
+| NVIDIA GB10 | 2.8 % | 2.2 % | 4.8 % |  |
+| Intel Xeon W-2133, Windows | 13.0 % | 7.8 % | 9.4 % |  |
 
-The 399 % on Windows comes from one GEOS process. In the first round its plain calls with 10 vertices took 1.4 to 5 times as long. Four more runs agreed
-with the second round, which is the one in the tables. We didn't look for the cause.
+A first run on Windows isn't used: other work took the processor when it started, and its two rounds differed by up to 215 %. The numbers are from a second full
+run on the quiet machine.
 
 Ratios from 0.95 to 1.05 say little.
 
@@ -168,256 +195,256 @@ bench\windows.ps1 2 3 4 1 4 6 12                # Windows, about 4 minutes; the 
 
 | Workload | Vertices | Blood | Zen C | GEOS | Rust `geo` | Blood / GEOS | Blood / Zen C |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| polygon-polygon, intersects | 10 | 5.748 | 3.537 | 16.986 | 3.775 | 0.34 | 1.62 |
-| polygon-polygon, intersects | 100 | 1.558 | 2.519 | 6.840 | 25.930 | 0.23 | 0.62 |
-| polygon-polygon, intersects | 1,000 | 1.291 | 2.686 | 5.195 | 212.240 | 0.25 | 0.48 |
-| polygon-polygon, intersects | 10,000 | 1.814 | 4.459 | 6.694 | 1068.459 | 0.27 | 0.41 |
-| polygon-polygon, contains | 10 | 5.982 | 3.727 | 11.385 | 77.657 | 0.53 | 1.61 |
-| polygon-polygon, contains | 100 | 0.975 | 1.321 | 4.909 | 90.728 | 0.20 | 0.74 |
-| polygon-polygon, contains | 1,000 | 0.971 | 1.364 | 3.814 | 233.003 | 0.25 | 0.71 |
-| polygon-polygon, contains | 10,000 | 1.084 | 1.601 | 3.531 | 924.118 | 0.31 | 0.68 |
-| polygon-polygon, touches | 10 | 5.845 | 3.521 | 17.002 | 76.799 | 0.34 | 1.66 |
-| polygon-polygon, touches | 100 | 1.663 | 2.493 | 8.140 | 91.091 | 0.20 | 0.67 |
-| polygon-polygon, touches | 1,000 | 1.278 | 2.656 | 6.500 | 232.324 | 0.20 | 0.48 |
-| polygon-polygon, touches | 10,000 | 1.766 | 4.396 | 8.184 | 922.293 | 0.22 | 0.40 |
-| polygon-polygon, relate | 10 | 16.997 | 11.525 | 40.251 | 77.146 | 0.42 | 1.47 |
-| polygon-polygon, relate | 100 | 6.397 | 8.189 | 23.002 | 89.790 | 0.28 | 0.78 |
-| polygon-polygon, relate | 1,000 | 29.709 | 39.412 | 87.028 | 232.507 | 0.34 | 0.75 |
-| polygon-polygon, relate | 10,000 | 289.310 | 373.780 | 890.358 | 923.736 | 0.32 | 0.77 |
-| line-polygon, intersects | 10 | 2.799 | 2.001 | 6.909 | 1.407 | 0.41 | 1.40 |
-| line-polygon, intersects | 100 | 0.906 | 1.369 | 3.104 | 9.587 | 0.29 | 0.66 |
-| line-polygon, intersects | 1,000 | 0.647 | 1.558 | 2.581 | 57.210 | 0.25 | 0.42 |
-| line-polygon, intersects | 10,000 | 0.373 | 1.352 | 1.882 | 648.904 | 0.20 | 0.28 |
-| line-polygon, crosses | 10 | 11.093 | 10.248 | 22.732 | 50.745 | 0.49 | 1.08 |
-| line-polygon, crosses | 100 | 3.881 | 5.552 | 17.427 | 75.464 | 0.22 | 0.70 |
-| line-polygon, crosses | 1,000 | 8.126 | 13.502 | 31.919 | 170.956 | 0.25 | 0.60 |
-| line-polygon, crosses | 10,000 | 34.968 | 49.438 | 100.013 | 496.101 | 0.35 | 0.71 |
-| line-polygon, relate | 10 | 16.582 | 14.221 | 40.978 | 50.859 | 0.40 | 1.17 |
-| line-polygon, relate | 100 | 7.353 | 10.105 | 29.720 | 75.820 | 0.25 | 0.73 |
-| line-polygon, relate | 1,000 | 24.246 | 31.994 | 67.738 | 170.079 | 0.36 | 0.76 |
-| line-polygon, relate | 10,000 | 192.195 | 232.567 | 448.225 | 499.734 | 0.43 | 0.83 |
-| polygon-points, contains | 10 | 0.098 | 0.189 | 0.563 | 0.048 | 0.17 | 0.52 |
-| polygon-points, contains | 100 | 0.285 | 0.534 | 1.368 | 0.301 | 0.21 | 0.53 |
-| polygon-points, contains | 1,000 | 1.385 | 4.346 | 8.452 | 2.472 | 0.16 | 0.32 |
-| polygon-points, contains | 10,000 | 11.702 | 43.000 | 81.230 | 26.823 | 0.14 | 0.27 |
-| polygon-points prepared, contains | 10 | 0.093 | 0.088 | 0.128 | 1.443 | 0.73 | 1.06 |
-| polygon-points prepared, contains | 100 | 0.155 | 0.177 | 0.275 | 2.440 | 0.56 | 0.88 |
-| polygon-points prepared, contains | 1,000 | 0.684 | 0.827 | 1.882 | 7.095 | 0.36 | 0.83 |
-| polygon-points prepared, contains | 10,000 | 6.160 | 8.953 | 24.571 | 109.016 | 0.25 | 0.69 |
-| polygon-small, intersects | 10 | 0.680 | 0.384 | 1.696 | 0.336 | 0.40 | 1.77 |
-| polygon-small, intersects | 100 | 1.358 | 1.730 | 5.794 | 4.421 | 0.23 | 0.78 |
-| polygon-small, intersects | 1,000 | 7.286 | 15.544 | 38.101 | 40.481 | 0.19 | 0.47 |
-| polygon-small, intersects | 10,000 | 83.278 | 174.692 | 344.332 | 384.585 | 0.24 | 0.48 |
-| polygon-small prepared, intersects | 10 | 0.528 | 0.363 | 0.638 | 5.594 | 0.83 | 1.45 |
-| polygon-small prepared, intersects | 100 | 0.812 | 0.589 | 1.307 | 9.139 | 0.62 | 1.38 |
-| polygon-small prepared, intersects | 1,000 | 1.764 | 1.576 | 5.091 | 24.745 | 0.35 | 1.12 |
-| polygon-small prepared, intersects | 10,000 | 9.205 | 10.208 | 40.788 | 210.364 | 0.23 | 0.90 |
-| polygon-small prepared, contains | 10 | 0.762 | 0.502 | 0.765 | 5.519 | 1.00 | 1.52 |
-| polygon-small prepared, contains | 100 | 1.105 | 0.862 | 1.420 | 9.053 | 0.78 | 1.28 |
-| polygon-small prepared, contains | 1,000 | 4.850 | 4.120 | 8.172 | 24.544 | 0.59 | 1.18 |
-| polygon-small prepared, contains | 10,000 | 38.705 | 37.737 | 74.536 | 210.155 | 0.52 | 1.03 |
-| polygon-small prepared, relate | 10 | 1.380 | 0.874 | 2.640 | 5.482 | 0.52 | 1.58 |
-| polygon-small prepared, relate | 100 | 2.088 | 1.587 | 4.232 | 9.058 | 0.49 | 1.32 |
-| polygon-small prepared, relate | 1,000 | 9.901 | 9.350 | 20.499 | 24.480 | 0.48 | 1.06 |
-| polygon-small prepared, relate | 10,000 | 79.738 | 85.850 | 176.533 | 212.158 | 0.45 | 0.93 |
-| 1 thread, intersects | 100 | 68.093 | 109.639 | 286.396 | 1079.484 | 0.24 | 0.62 |
-| 4 threads, intersects | 100 | 17.809 | 28.301 | 98.951 | 276.075 | 0.18 | 0.63 |
-| 8 threads, intersects | 100 | 9.247 | 14.281 | 54.208 | 147.810 | 0.17 | 0.65 |
-| 12 threads, intersects | 100 | 6.663 | 12.143 | 42.863 | 118.075 | 0.16 | 0.55 |
-| 1 thread, relate | 100 | 276.220 | 352.391 | 826.386 | 3783.625 | 0.33 | 0.78 |
-| 4 threads, relate | 100 | 75.915 | 89.803 | 255.432 | 1177.002 | 0.30 | 0.85 |
-| 8 threads, relate | 100 | 40.142 | 45.421 | 137.864 | 606.283 | 0.29 | 0.88 |
-| 12 threads, relate | 100 | 29.107 | 34.691 | 103.372 | 474.505 | 0.28 | 0.84 |
+| polygon-polygon, intersects | 10 | 5.885 | 3.412 | 16.705 | 3.760 | 0.35 | 1.72 |
+| polygon-polygon, intersects | 100 | 1.593 | 2.490 | 6.729 | 25.805 | 0.24 | 0.64 |
+| polygon-polygon, intersects | 1,000 | 1.244 | 2.694 | 5.196 | 211.312 | 0.24 | 0.46 |
+| polygon-polygon, intersects | 10,000 | 1.759 | 4.399 | 6.674 | 1060.173 | 0.26 | 0.40 |
+| polygon-polygon, contains | 10 | 5.004 | 3.602 | 10.864 | 76.985 | 0.46 | 1.39 |
+| polygon-polygon, contains | 100 | 1.046 | 1.306 | 4.836 | 90.186 | 0.22 | 0.80 |
+| polygon-polygon, contains | 1,000 | 0.949 | 1.372 | 3.866 | 231.638 | 0.25 | 0.69 |
+| polygon-polygon, contains | 10,000 | 1.052 | 1.608 | 3.544 | 924.160 | 0.30 | 0.65 |
+| polygon-polygon, touches | 10 | 5.970 | 3.468 | 16.615 | 76.389 | 0.36 | 1.72 |
+| polygon-polygon, touches | 100 | 1.564 | 2.474 | 8.144 | 90.024 | 0.19 | 0.63 |
+| polygon-polygon, touches | 1,000 | 1.217 | 2.668 | 6.526 | 231.291 | 0.19 | 0.46 |
+| polygon-polygon, touches | 10,000 | 1.728 | 4.399 | 8.076 | 920.869 | 0.21 | 0.39 |
+| polygon-polygon, relate | 10 | 16.516 | 11.297 | 39.761 | 76.289 | 0.42 | 1.46 |
+| polygon-polygon, relate | 100 | 6.311 | 8.188 | 22.697 | 89.977 | 0.28 | 0.77 |
+| polygon-polygon, relate | 1,000 | 28.868 | 39.112 | 81.418 | 232.438 | 0.35 | 0.74 |
+| polygon-polygon, relate | 10,000 | 279.085 | 371.233 | 822.149 | 920.971 | 0.34 | 0.75 |
+| line-polygon, intersects | 10 | 2.599 | 1.911 | 6.796 | 1.409 | 0.38 | 1.36 |
+| line-polygon, intersects | 100 | 0.885 | 1.359 | 3.109 | 9.584 | 0.28 | 0.65 |
+| line-polygon, intersects | 1,000 | 0.630 | 1.598 | 2.562 | 56.815 | 0.25 | 0.39 |
+| line-polygon, intersects | 10,000 | 0.359 | 1.293 | 1.808 | 648.824 | 0.20 | 0.28 |
+| line-polygon, crosses | 10 | 10.162 | 9.767 | 22.173 | 50.255 | 0.46 | 1.04 |
+| line-polygon, crosses | 100 | 3.841 | 5.681 | 17.394 | 75.230 | 0.22 | 0.68 |
+| line-polygon, crosses | 1,000 | 7.863 | 13.417 | 31.840 | 169.856 | 0.25 | 0.59 |
+| line-polygon, crosses | 10,000 | 33.648 | 48.772 | 99.474 | 495.337 | 0.34 | 0.69 |
+| line-polygon, relate | 10 | 15.321 | 13.852 | 39.757 | 50.000 | 0.39 | 1.11 |
+| line-polygon, relate | 100 | 7.403 | 10.025 | 29.540 | 75.072 | 0.25 | 0.74 |
+| line-polygon, relate | 1,000 | 23.746 | 31.892 | 62.910 | 169.597 | 0.38 | 0.74 |
+| line-polygon, relate | 10,000 | 186.770 | 231.567 | 436.264 | 495.730 | 0.43 | 0.81 |
+| polygon-points, contains | 10 | 0.102 | 0.186 | 0.558 | 0.045 | 0.18 | 0.55 |
+| polygon-points, contains | 100 | 0.283 | 0.530 | 1.374 | 0.303 | 0.21 | 0.53 |
+| polygon-points, contains | 1,000 | 1.369 | 4.328 | 8.362 | 2.438 | 0.16 | 0.32 |
+| polygon-points, contains | 10,000 | 11.679 | 42.758 | 80.934 | 26.611 | 0.14 | 0.27 |
+| polygon-points prepared, contains | 10 | 0.092 | 0.093 | 0.126 | 1.352 | 0.73 | 0.99 |
+| polygon-points prepared, contains | 100 | 0.149 | 0.174 | 0.271 | 2.325 | 0.55 | 0.86 |
+| polygon-points prepared, contains | 1,000 | 0.667 | 0.861 | 1.875 | 7.056 | 0.36 | 0.77 |
+| polygon-points prepared, contains | 10,000 | 6.008 | 8.929 | 24.533 | 108.912 | 0.24 | 0.67 |
+| polygon-small, intersects | 10 | 0.638 | 0.385 | 1.667 | 0.337 | 0.38 | 1.66 |
+| polygon-small, intersects | 100 | 1.336 | 1.711 | 5.658 | 4.428 | 0.24 | 0.78 |
+| polygon-small, intersects | 1,000 | 7.136 | 15.507 | 38.136 | 40.080 | 0.19 | 0.46 |
+| polygon-small, intersects | 10,000 | 82.334 | 173.972 | 340.415 | 381.097 | 0.24 | 0.47 |
+| polygon-small prepared, intersects | 10 | 0.502 | 0.360 | 0.633 | 5.452 | 0.79 | 1.40 |
+| polygon-small prepared, intersects | 100 | 0.804 | 0.583 | 1.277 | 8.950 | 0.63 | 1.38 |
+| polygon-small prepared, intersects | 1,000 | 1.715 | 1.552 | 5.064 | 24.300 | 0.34 | 1.10 |
+| polygon-small prepared, intersects | 10,000 | 8.922 | 10.229 | 40.592 | 205.981 | 0.22 | 0.87 |
+| polygon-small prepared, contains | 10 | 0.698 | 0.509 | 0.757 | 5.431 | 0.92 | 1.37 |
+| polygon-small prepared, contains | 100 | 1.084 | 0.857 | 1.411 | 8.888 | 0.77 | 1.26 |
+| polygon-small prepared, contains | 1,000 | 4.673 | 4.238 | 8.147 | 24.154 | 0.57 | 1.10 |
+| polygon-small prepared, contains | 10,000 | 37.838 | 37.730 | 74.259 | 206.345 | 0.51 | 1.00 |
+| polygon-small prepared, relate | 10 | 1.296 | 0.856 | 2.591 | 5.399 | 0.50 | 1.51 |
+| polygon-small prepared, relate | 100 | 2.056 | 1.575 | 4.201 | 8.874 | 0.49 | 1.31 |
+| polygon-small prepared, relate | 1,000 | 9.606 | 9.386 | 20.296 | 24.143 | 0.47 | 1.02 |
+| polygon-small prepared, relate | 10,000 | 77.910 | 85.460 | 174.861 | 206.756 | 0.45 | 0.91 |
+| 1 thread, intersects | 100 | 70.098 | 108.706 | 285.486 | 1076.077 | 0.25 | 0.64 |
+| 4 threads, intersects | 100 | 17.416 | 28.084 | 99.091 | 276.062 | 0.18 | 0.62 |
+| 8 threads, intersects | 100 | 9.265 | 14.005 | 53.706 | 145.850 | 0.17 | 0.66 |
+| 12 threads, intersects | 100 | 6.596 | 14.428 | 45.445 | 114.303 | 0.15 | 0.46 |
+| 1 thread, relate | 100 | 275.795 | 351.034 | 825.993 | 3805.706 | 0.33 | 0.79 |
+| 4 threads, relate | 100 | 74.434 | 90.300 | 256.069 | 1189.042 | 0.29 | 0.82 |
+| 8 threads, relate | 100 | 40.452 | 45.342 | 136.478 | 602.464 | 0.30 | 0.89 |
+| 12 threads, relate | 100 | 27.959 | 35.499 | 107.277 | 460.825 | 0.26 | 0.79 |
 
 ### Intel Xeon E5-1620 v3
 
 | Workload | Vertices | Blood | Zen C | GEOS | Blood / GEOS | Blood / Zen C |
 |---|---:|---:|---:|---:|---:|---:|
-| polygon-polygon, intersects | 10 | 17.696 | 12.240 | 36.846 | 0.48 | 1.45 |
-| polygon-polygon, intersects | 100 | 4.807 | 6.892 | 16.131 | 0.30 | 0.70 |
-| polygon-polygon, intersects | 1,000 | 3.405 | 5.527 | 12.276 | 0.28 | 0.62 |
-| polygon-polygon, intersects | 10,000 | 4.118 | 7.540 | 16.233 | 0.25 | 0.55 |
-| polygon-polygon, contains | 10 | 17.992 | 14.613 | 26.185 | 0.69 | 1.23 |
-| polygon-polygon, contains | 100 | 2.552 | 3.424 | 8.936 | 0.29 | 0.75 |
-| polygon-polygon, contains | 1,000 | 2.299 | 3.130 | 7.566 | 0.30 | 0.73 |
-| polygon-polygon, contains | 10,000 | 2.486 | 3.062 | 8.756 | 0.28 | 0.81 |
-| polygon-polygon, touches | 10 | 18.586 | 12.646 | 38.195 | 0.49 | 1.47 |
-| polygon-polygon, touches | 100 | 4.907 | 6.930 | 16.310 | 0.30 | 0.71 |
-| polygon-polygon, touches | 1,000 | 3.407 | 5.532 | 10.891 | 0.31 | 0.62 |
-| polygon-polygon, touches | 10,000 | 4.158 | 7.560 | 16.126 | 0.26 | 0.55 |
-| polygon-polygon, relate | 10 | 48.949 | 39.969 | 94.112 | 0.52 | 1.22 |
-| polygon-polygon, relate | 100 | 17.955 | 23.376 | 54.535 | 0.33 | 0.77 |
-| polygon-polygon, relate | 1,000 | 71.702 | 102.956 | 232.328 | 0.31 | 0.70 |
-| polygon-polygon, relate | 10,000 | 878.343 | 1036.034 | 2858.251 | 0.31 | 0.85 |
-| line-polygon, intersects | 10 | 9.516 | 7.114 | 16.504 | 0.58 | 1.34 |
-| line-polygon, intersects | 100 | 2.502 | 3.346 | 7.079 | 0.35 | 0.75 |
-| line-polygon, intersects | 1,000 | 1.821 | 3.055 | 5.447 | 0.33 | 0.60 |
-| line-polygon, intersects | 10,000 | 1.038 | 2.298 | 3.866 | 0.27 | 0.45 |
-| line-polygon, crosses | 10 | 33.122 | 28.359 | 51.269 | 0.65 | 1.17 |
-| line-polygon, crosses | 100 | 11.038 | 13.883 | 35.642 | 0.31 | 0.80 |
-| line-polygon, crosses | 1,000 | 20.689 | 30.061 | 58.457 | 0.35 | 0.69 |
-| line-polygon, crosses | 10,000 | 91.960 | 127.603 | 225.004 | 0.41 | 0.72 |
-| line-polygon, relate | 10 | 48.886 | 39.605 | 79.492 | 0.61 | 1.23 |
-| line-polygon, relate | 100 | 21.239 | 24.973 | 54.014 | 0.39 | 0.85 |
-| line-polygon, relate | 1,000 | 62.317 | 74.799 | 139.757 | 0.45 | 0.83 |
-| line-polygon, relate | 10,000 | 564.682 | 618.974 | 1311.837 | 0.43 | 0.91 |
-| polygon-points, contains | 10 | 0.241 | 0.413 | 1.605 | 0.15 | 0.58 |
-| polygon-points, contains | 100 | 0.511 | 1.107 | 3.780 | 0.14 | 0.46 |
-| polygon-points, contains | 1,000 | 1.995 | 7.326 | 22.450 | 0.09 | 0.27 |
-| polygon-points, contains | 10,000 | 16.168 | 65.638 | 208.515 | 0.08 | 0.25 |
-| polygon-points prepared, contains | 10 | 0.265 | 0.239 | 0.266 | 1.00 | 1.11 |
-| polygon-points prepared, contains | 100 | 0.474 | 0.427 | 0.636 | 0.75 | 1.11 |
-| polygon-points prepared, contains | 1,000 | 2.291 | 2.039 | 4.161 | 0.55 | 1.12 |
-| polygon-points prepared, contains | 10,000 | 19.689 | 18.224 | 40.690 | 0.48 | 1.08 |
-| polygon-small, intersects | 10 | 1.668 | 1.309 | 3.766 | 0.44 | 1.27 |
-| polygon-small, intersects | 100 | 3.666 | 4.005 | 11.520 | 0.32 | 0.92 |
-| polygon-small, intersects | 1,000 | 20.260 | 34.950 | 74.236 | 0.27 | 0.58 |
-| polygon-small, intersects | 10,000 | 236.929 | 373.215 | 686.154 | 0.35 | 0.63 |
-| polygon-small prepared, intersects | 10 | 1.484 | 1.199 | 1.457 | 1.02 | 1.24 |
-| polygon-small prepared, intersects | 100 | 2.423 | 1.901 | 3.100 | 0.78 | 1.27 |
-| polygon-small prepared, intersects | 1,000 | 5.101 | 4.412 | 10.681 | 0.48 | 1.16 |
-| polygon-small prepared, intersects | 10,000 | 27.054 | 22.121 | 80.028 | 0.34 | 1.22 |
-| polygon-small prepared, contains | 10 | 2.171 | 1.764 | 1.740 | 1.25 | 1.23 |
-| polygon-small prepared, contains | 100 | 3.262 | 2.698 | 3.383 | 0.96 | 1.21 |
-| polygon-small prepared, contains | 1,000 | 12.688 | 12.748 | 18.354 | 0.69 | 1.00 |
-| polygon-small prepared, contains | 10,000 | 99.448 | 104.207 | 158.611 | 0.63 | 0.95 |
-| polygon-small prepared, relate | 10 | 3.952 | 3.197 | 6.616 | 0.60 | 1.24 |
-| polygon-small prepared, relate | 100 | 6.203 | 5.323 | 11.447 | 0.54 | 1.17 |
-| polygon-small prepared, relate | 1,000 | 25.255 | 27.965 | 53.843 | 0.47 | 0.90 |
-| polygon-small prepared, relate | 10,000 | 201.587 | 239.927 | 462.889 | 0.44 | 0.84 |
-| 1 thread, intersects | 100 | 202.641 | 288.539 | 681.039 | 0.30 | 0.70 |
-| 4 threads, intersects | 100 | 56.821 | 74.017 | 172.263 | 0.33 | 0.77 |
-| 8 threads, intersects | 100 | 40.989 | 52.200 | 138.443 | 0.30 | 0.79 |
-| 1 thread, relate | 100 | 754.294 | 970.097 | 2156.205 | 0.35 | 0.78 |
-| 4 threads, relate | 100 | 196.587 | 244.626 | 576.888 | 0.34 | 0.80 |
-| 8 threads, relate | 100 | 160.879 | 181.348 | 483.074 | 0.33 | 0.89 |
+| polygon-polygon, intersects | 10 | 17.265 | 12.267 | 36.754 | 0.47 | 1.41 |
+| polygon-polygon, intersects | 100 | 4.782 | 6.846 | 16.021 | 0.30 | 0.70 |
+| polygon-polygon, intersects | 1,000 | 3.388 | 5.539 | 12.243 | 0.28 | 0.61 |
+| polygon-polygon, intersects | 10,000 | 4.090 | 7.530 | 16.316 | 0.25 | 0.54 |
+| polygon-polygon, contains | 10 | 16.862 | 14.671 | 26.012 | 0.65 | 1.15 |
+| polygon-polygon, contains | 100 | 2.570 | 3.399 | 8.905 | 0.29 | 0.76 |
+| polygon-polygon, contains | 1,000 | 2.294 | 3.138 | 7.584 | 0.30 | 0.73 |
+| polygon-polygon, contains | 10,000 | 2.490 | 3.026 | 8.796 | 0.28 | 0.82 |
+| polygon-polygon, touches | 10 | 18.186 | 12.667 | 38.139 | 0.48 | 1.44 |
+| polygon-polygon, touches | 100 | 4.891 | 6.879 | 16.295 | 0.30 | 0.71 |
+| polygon-polygon, touches | 1,000 | 3.398 | 5.536 | 10.908 | 0.31 | 0.61 |
+| polygon-polygon, touches | 10,000 | 4.126 | 7.540 | 16.236 | 0.25 | 0.55 |
+| polygon-polygon, relate | 10 | 46.965 | 39.919 | 93.771 | 0.50 | 1.18 |
+| polygon-polygon, relate | 100 | 17.948 | 23.386 | 54.532 | 0.33 | 0.77 |
+| polygon-polygon, relate | 1,000 | 70.976 | 102.840 | 232.177 | 0.31 | 0.69 |
+| polygon-polygon, relate | 10,000 | 884.310 | 1034.725 | 2860.999 | 0.31 | 0.85 |
+| line-polygon, intersects | 10 | 9.348 | 7.128 | 16.581 | 0.56 | 1.31 |
+| line-polygon, intersects | 100 | 2.472 | 3.233 | 7.053 | 0.35 | 0.76 |
+| line-polygon, intersects | 1,000 | 1.804 | 3.060 | 5.413 | 0.33 | 0.59 |
+| line-polygon, intersects | 10,000 | 1.035 | 2.302 | 3.860 | 0.27 | 0.45 |
+| line-polygon, crosses | 10 | 32.048 | 28.407 | 51.524 | 0.62 | 1.13 |
+| line-polygon, crosses | 100 | 11.095 | 13.901 | 36.085 | 0.31 | 0.80 |
+| line-polygon, crosses | 1,000 | 20.464 | 30.140 | 58.188 | 0.35 | 0.68 |
+| line-polygon, crosses | 10,000 | 90.974 | 127.999 | 224.179 | 0.41 | 0.71 |
+| line-polygon, relate | 10 | 47.510 | 39.584 | 80.108 | 0.59 | 1.20 |
+| line-polygon, relate | 100 | 21.200 | 24.979 | 54.125 | 0.39 | 0.85 |
+| line-polygon, relate | 1,000 | 61.875 | 74.842 | 138.800 | 0.45 | 0.83 |
+| line-polygon, relate | 10,000 | 563.407 | 618.744 | 1310.760 | 0.43 | 0.91 |
+| polygon-points, contains | 10 | 0.241 | 0.414 | 1.607 | 0.15 | 0.58 |
+| polygon-points, contains | 100 | 0.518 | 1.113 | 3.781 | 0.14 | 0.47 |
+| polygon-points, contains | 1,000 | 1.994 | 7.344 | 22.466 | 0.09 | 0.27 |
+| polygon-points, contains | 10,000 | 16.183 | 65.586 | 208.441 | 0.08 | 0.25 |
+| polygon-points prepared, contains | 10 | 0.266 | 0.238 | 0.267 | 1.00 | 1.12 |
+| polygon-points prepared, contains | 100 | 0.476 | 0.425 | 0.638 | 0.75 | 1.12 |
+| polygon-points prepared, contains | 1,000 | 2.295 | 2.038 | 4.165 | 0.55 | 1.13 |
+| polygon-points prepared, contains | 10,000 | 19.761 | 18.263 | 40.672 | 0.49 | 1.08 |
+| polygon-small, intersects | 10 | 1.598 | 1.312 | 3.768 | 0.42 | 1.22 |
+| polygon-small, intersects | 100 | 3.636 | 3.993 | 11.530 | 0.32 | 0.91 |
+| polygon-small, intersects | 1,000 | 20.194 | 34.984 | 74.844 | 0.27 | 0.58 |
+| polygon-small, intersects | 10,000 | 236.859 | 373.083 | 688.019 | 0.34 | 0.63 |
+| polygon-small prepared, intersects | 10 | 1.412 | 1.200 | 1.459 | 0.97 | 1.18 |
+| polygon-small prepared, intersects | 100 | 2.405 | 1.903 | 3.142 | 0.77 | 1.26 |
+| polygon-small prepared, intersects | 1,000 | 5.051 | 4.438 | 10.637 | 0.47 | 1.14 |
+| polygon-small prepared, intersects | 10,000 | 26.758 | 22.138 | 79.942 | 0.33 | 1.21 |
+| polygon-small prepared, contains | 10 | 2.042 | 1.771 | 1.745 | 1.17 | 1.15 |
+| polygon-small prepared, contains | 100 | 3.239 | 2.707 | 3.438 | 0.94 | 1.20 |
+| polygon-small prepared, contains | 1,000 | 12.504 | 12.710 | 18.201 | 0.69 | 0.98 |
+| polygon-small prepared, contains | 10,000 | 97.547 | 104.583 | 158.470 | 0.62 | 0.93 |
+| polygon-small prepared, relate | 10 | 3.751 | 3.203 | 6.652 | 0.56 | 1.17 |
+| polygon-small prepared, relate | 100 | 6.164 | 5.329 | 11.294 | 0.55 | 1.16 |
+| polygon-small prepared, relate | 1,000 | 24.772 | 27.881 | 53.857 | 0.46 | 0.89 |
+| polygon-small prepared, relate | 10,000 | 197.003 | 240.566 | 463.410 | 0.43 | 0.82 |
+| 1 thread, intersects | 100 | 205.012 | 288.925 | 679.079 | 0.30 | 0.71 |
+| 4 threads, intersects | 100 | 52.018 | 73.719 | 172.757 | 0.30 | 0.71 |
+| 8 threads, intersects | 100 | 40.893 | 52.262 | 138.291 | 0.30 | 0.78 |
+| 1 thread, relate | 100 | 752.061 | 969.985 | 2275.958 | 0.33 | 0.78 |
+| 4 threads, relate | 100 | 196.300 | 244.842 | 575.243 | 0.34 | 0.80 |
+| 8 threads, relate | 100 | 159.937 | 181.488 | 482.658 | 0.33 | 0.88 |
 
 ### NVIDIA GB10
 
 | Workload | Vertices | Blood | Zen C | GEOS | Blood / GEOS | Blood / Zen C |
 |---|---:|---:|---:|---:|---:|---:|
-| polygon-polygon, intersects | 10 | 5.645 | 4.104 | 13.215 | 0.43 | 1.38 |
-| polygon-polygon, intersects | 100 | 1.932 | 3.273 | 7.022 | 0.28 | 0.59 |
-| polygon-polygon, intersects | 1,000 | 1.479 | 3.020 | 5.702 | 0.26 | 0.49 |
-| polygon-polygon, intersects | 10,000 | 1.738 | 4.135 | 8.297 | 0.21 | 0.42 |
-| polygon-polygon, contains | 10 | 5.913 | 4.033 | 8.924 | 0.66 | 1.47 |
-| polygon-polygon, contains | 100 | 1.075 | 1.762 | 3.757 | 0.29 | 0.61 |
-| polygon-polygon, contains | 1,000 | 0.968 | 1.655 | 3.530 | 0.27 | 0.59 |
-| polygon-polygon, contains | 10,000 | 1.025 | 1.644 | 4.229 | 0.24 | 0.62 |
-| polygon-polygon, touches | 10 | 6.059 | 4.426 | 14.419 | 0.42 | 1.37 |
-| polygon-polygon, touches | 100 | 1.855 | 3.234 | 7.085 | 0.26 | 0.57 |
-| polygon-polygon, touches | 1,000 | 1.460 | 2.994 | 5.763 | 0.25 | 0.49 |
-| polygon-polygon, touches | 10,000 | 1.710 | 4.122 | 7.714 | 0.22 | 0.41 |
-| polygon-polygon, relate | 10 | 18.953 | 13.372 | 36.309 | 0.52 | 1.42 |
-| polygon-polygon, relate | 100 | 7.558 | 10.592 | 22.629 | 0.33 | 0.71 |
-| polygon-polygon, relate | 1,000 | 34.069 | 39.882 | 98.893 | 0.34 | 0.85 |
-| polygon-polygon, relate | 10,000 | 389.933 | 419.974 | 1301.536 | 0.30 | 0.93 |
-| line-polygon, intersects | 10 | 2.612 | 2.228 | 6.080 | 0.43 | 1.17 |
-| line-polygon, intersects | 100 | 1.025 | 1.515 | 3.069 | 0.33 | 0.68 |
-| line-polygon, intersects | 1,000 | 0.736 | 1.599 | 2.452 | 0.30 | 0.46 |
-| line-polygon, intersects | 10,000 | 0.405 | 1.217 | 1.755 | 0.23 | 0.33 |
-| line-polygon, crosses | 10 | 11.422 | 10.960 | 20.449 | 0.56 | 1.04 |
-| line-polygon, crosses | 100 | 4.477 | 6.944 | 16.210 | 0.28 | 0.64 |
-| line-polygon, crosses | 1,000 | 9.169 | 15.693 | 27.162 | 0.34 | 0.58 |
-| line-polygon, crosses | 10,000 | 40.267 | 55.377 | 96.545 | 0.42 | 0.73 |
-| line-polygon, relate | 10 | 17.149 | 15.225 | 32.473 | 0.53 | 1.13 |
-| line-polygon, relate | 100 | 8.473 | 12.080 | 24.042 | 0.35 | 0.70 |
-| line-polygon, relate | 1,000 | 27.043 | 34.252 | 61.340 | 0.44 | 0.79 |
-| line-polygon, relate | 10,000 | 225.491 | 239.704 | 536.914 | 0.42 | 0.94 |
-| polygon-points, contains | 10 | 0.102 | 0.160 | 0.649 | 0.16 | 0.64 |
-| polygon-points, contains | 100 | 0.298 | 0.500 | 1.406 | 0.21 | 0.60 |
-| polygon-points, contains | 1,000 | 1.460 | 3.929 | 7.449 | 0.20 | 0.37 |
-| polygon-points, contains | 10,000 | 12.765 | 37.989 | 75.054 | 0.17 | 0.34 |
-| polygon-points prepared, contains | 10 | 0.106 | 0.093 | 0.109 | 0.97 | 1.15 |
-| polygon-points prepared, contains | 100 | 0.203 | 0.172 | 0.270 | 0.75 | 1.18 |
-| polygon-points prepared, contains | 1,000 | 0.844 | 0.976 | 2.050 | 0.41 | 0.86 |
-| polygon-points prepared, contains | 10,000 | 6.975 | 8.076 | 23.239 | 0.30 | 0.86 |
-| polygon-small, intersects | 10 | 0.674 | 0.400 | 1.375 | 0.49 | 1.69 |
-| polygon-small, intersects | 100 | 1.449 | 1.617 | 4.295 | 0.34 | 0.90 |
-| polygon-small, intersects | 1,000 | 8.249 | 13.780 | 23.326 | 0.35 | 0.60 |
-| polygon-small, intersects | 10,000 | 71.984 | 137.248 | 204.174 | 0.35 | 0.52 |
-| polygon-small prepared, intersects | 10 | 0.604 | 0.393 | 0.532 | 1.14 | 1.54 |
-| polygon-small prepared, intersects | 100 | 0.950 | 0.707 | 1.214 | 0.78 | 1.34 |
-| polygon-small prepared, intersects | 1,000 | 2.035 | 1.874 | 4.775 | 0.43 | 1.09 |
-| polygon-small prepared, intersects | 10,000 | 10.127 | 9.698 | 40.031 | 0.25 | 1.04 |
-| polygon-small prepared, contains | 10 | 0.890 | 0.559 | 0.630 | 1.41 | 1.59 |
-| polygon-small prepared, contains | 100 | 1.328 | 1.057 | 1.345 | 0.99 | 1.26 |
-| polygon-small prepared, contains | 1,000 | 5.813 | 5.249 | 7.884 | 0.74 | 1.11 |
-| polygon-small prepared, contains | 10,000 | 45.812 | 40.359 | 73.285 | 0.63 | 1.14 |
-| polygon-small prepared, relate | 10 | 1.584 | 0.973 | 2.554 | 0.62 | 1.63 |
-| polygon-small prepared, relate | 100 | 2.507 | 2.008 | 4.660 | 0.54 | 1.25 |
-| polygon-small prepared, relate | 1,000 | 11.602 | 10.748 | 23.416 | 0.50 | 1.08 |
-| polygon-small prepared, relate | 10,000 | 94.312 | 87.803 | 211.728 | 0.45 | 1.07 |
-| 1 thread, intersects | 100 | 78.432 | 137.274 | 294.518 | 0.27 | 0.57 |
-| 4 threads, intersects | 100 | 19.312 | 34.544 | 75.994 | 0.25 | 0.56 |
-| 8 threads, intersects | 100 | 10.136 | 28.024 | 49.930 | 0.20 | 0.36 |
-| 10 threads, intersects | 100 | 9.458 | 22.603 | 43.154 | 0.22 | 0.42 |
-| 1 thread, relate | 100 | 317.604 | 439.698 | 954.715 | 0.33 | 0.72 |
-| 4 threads, relate | 100 | 82.009 | 109.229 | 248.258 | 0.33 | 0.75 |
-| 8 threads, relate | 100 | 43.232 | 54.917 | 125.374 | 0.34 | 0.79 |
-| 10 threads, relate | 100 | 35.596 | 59.979 | 117.124 | 0.30 | 0.59 |
+| polygon-polygon, intersects | 10 | 5.364 | 4.126 | 13.497 | 0.40 | 1.30 |
+| polygon-polygon, intersects | 100 | 1.893 | 3.282 | 7.009 | 0.27 | 0.58 |
+| polygon-polygon, intersects | 1,000 | 1.455 | 3.020 | 5.699 | 0.26 | 0.48 |
+| polygon-polygon, intersects | 10,000 | 1.711 | 4.130 | 8.269 | 0.21 | 0.41 |
+| polygon-polygon, contains | 10 | 5.028 | 4.000 | 9.116 | 0.55 | 1.26 |
+| polygon-polygon, contains | 100 | 1.067 | 1.759 | 3.767 | 0.28 | 0.61 |
+| polygon-polygon, contains | 1,000 | 0.971 | 1.654 | 3.552 | 0.27 | 0.59 |
+| polygon-polygon, contains | 10,000 | 1.023 | 1.641 | 4.192 | 0.24 | 0.62 |
+| polygon-polygon, touches | 10 | 5.804 | 4.433 | 14.748 | 0.39 | 1.31 |
+| polygon-polygon, touches | 100 | 1.871 | 3.258 | 7.080 | 0.26 | 0.57 |
+| polygon-polygon, touches | 1,000 | 1.435 | 2.989 | 5.770 | 0.25 | 0.48 |
+| polygon-polygon, touches | 10,000 | 1.690 | 4.118 | 7.688 | 0.22 | 0.41 |
+| polygon-polygon, relate | 10 | 17.447 | 13.400 | 36.950 | 0.47 | 1.30 |
+| polygon-polygon, relate | 100 | 7.533 | 10.581 | 23.270 | 0.32 | 0.71 |
+| polygon-polygon, relate | 1,000 | 33.219 | 39.832 | 100.700 | 0.33 | 0.83 |
+| polygon-polygon, relate | 10,000 | 381.864 | 418.589 | 1291.968 | 0.30 | 0.91 |
+| line-polygon, intersects | 10 | 2.576 | 2.223 | 6.079 | 0.42 | 1.16 |
+| line-polygon, intersects | 100 | 1.026 | 1.519 | 3.067 | 0.33 | 0.68 |
+| line-polygon, intersects | 1,000 | 0.696 | 1.605 | 2.451 | 0.28 | 0.43 |
+| line-polygon, intersects | 10,000 | 0.402 | 1.249 | 1.779 | 0.23 | 0.32 |
+| line-polygon, crosses | 10 | 10.623 | 10.892 | 20.743 | 0.51 | 0.98 |
+| line-polygon, crosses | 100 | 4.465 | 6.942 | 16.244 | 0.27 | 0.64 |
+| line-polygon, crosses | 1,000 | 8.945 | 15.702 | 27.184 | 0.33 | 0.57 |
+| line-polygon, crosses | 10,000 | 38.821 | 55.389 | 96.291 | 0.40 | 0.70 |
+| line-polygon, relate | 10 | 16.213 | 15.257 | 32.680 | 0.50 | 1.06 |
+| line-polygon, relate | 100 | 8.457 | 12.087 | 24.177 | 0.35 | 0.70 |
+| line-polygon, relate | 1,000 | 26.481 | 34.306 | 61.792 | 0.43 | 0.77 |
+| line-polygon, relate | 10,000 | 220.391 | 238.975 | 538.881 | 0.41 | 0.92 |
+| polygon-points, contains | 10 | 0.103 | 0.159 | 0.678 | 0.15 | 0.64 |
+| polygon-points, contains | 100 | 0.300 | 0.500 | 1.417 | 0.21 | 0.60 |
+| polygon-points, contains | 1,000 | 1.461 | 3.928 | 7.477 | 0.20 | 0.37 |
+| polygon-points, contains | 10,000 | 12.756 | 38.111 | 75.204 | 0.17 | 0.33 |
+| polygon-points prepared, contains | 10 | 0.110 | 0.094 | 0.112 | 0.98 | 1.16 |
+| polygon-points prepared, contains | 100 | 0.206 | 0.166 | 0.269 | 0.76 | 1.24 |
+| polygon-points prepared, contains | 1,000 | 0.834 | 0.970 | 2.049 | 0.41 | 0.86 |
+| polygon-points prepared, contains | 10,000 | 6.909 | 8.090 | 23.251 | 0.30 | 0.85 |
+| polygon-small, intersects | 10 | 0.609 | 0.397 | 1.390 | 0.44 | 1.53 |
+| polygon-small, intersects | 100 | 1.434 | 1.610 | 4.311 | 0.33 | 0.89 |
+| polygon-small, intersects | 1,000 | 8.188 | 13.797 | 23.225 | 0.35 | 0.59 |
+| polygon-small, intersects | 10,000 | 71.597 | 137.343 | 203.620 | 0.35 | 0.52 |
+| polygon-small prepared, intersects | 10 | 0.550 | 0.399 | 0.534 | 1.03 | 1.38 |
+| polygon-small prepared, intersects | 100 | 0.929 | 0.710 | 1.254 | 0.74 | 1.31 |
+| polygon-small prepared, intersects | 1,000 | 1.982 | 1.888 | 4.785 | 0.41 | 1.05 |
+| polygon-small prepared, intersects | 10,000 | 9.901 | 9.699 | 39.941 | 0.25 | 1.02 |
+| polygon-small prepared, contains | 10 | 0.797 | 0.560 | 0.624 | 1.28 | 1.42 |
+| polygon-small prepared, contains | 100 | 1.294 | 1.049 | 1.343 | 0.96 | 1.23 |
+| polygon-small prepared, contains | 1,000 | 5.605 | 5.242 | 7.945 | 0.71 | 1.07 |
+| polygon-small prepared, contains | 10,000 | 44.059 | 40.357 | 73.462 | 0.60 | 1.09 |
+| polygon-small prepared, relate | 10 | 1.416 | 0.980 | 2.618 | 0.54 | 1.44 |
+| polygon-small prepared, relate | 100 | 2.444 | 2.001 | 4.686 | 0.52 | 1.22 |
+| polygon-small prepared, relate | 1,000 | 11.221 | 10.742 | 23.874 | 0.47 | 1.04 |
+| polygon-small prepared, relate | 10,000 | 90.609 | 87.849 | 210.730 | 0.43 | 1.03 |
+| 1 thread, intersects | 100 | 75.683 | 133.669 | 293.391 | 0.26 | 0.57 |
+| 4 threads, intersects | 100 | 19.490 | 34.203 | 75.756 | 0.26 | 0.57 |
+| 8 threads, intersects | 100 | 10.012 | 17.231 | 49.872 | 0.20 | 0.58 |
+| 10 threads, intersects | 100 | 9.022 | 22.659 | 44.175 | 0.20 | 0.40 |
+| 1 thread, relate | 100 | 311.478 | 432.766 | 951.304 | 0.33 | 0.72 |
+| 4 threads, relate | 100 | 81.638 | 109.156 | 250.865 | 0.33 | 0.75 |
+| 8 threads, relate | 100 | 42.638 | 69.082 | 141.098 | 0.30 | 0.62 |
+| 10 threads, relate | 100 | 35.190 | 60.450 | 119.298 | 0.29 | 0.58 |
 
 ### Intel Xeon W-2133, Windows
 
 | Workload | Vertices | Blood | Zen C | GEOS | Blood / GEOS | Blood / Zen C |
 |---|---:|---:|---:|---:|---:|---:|
-| polygon-polygon, intersects | 10 | 19.174 | 15.254 | 61.922 | 0.31 | 1.26 |
-| polygon-polygon, intersects | 100 | 5.245 | 5.678 | 18.059 | 0.29 | 0.92 |
-| polygon-polygon, intersects | 1,000 | 3.511 | 4.811 | 11.446 | 0.31 | 0.73 |
-| polygon-polygon, intersects | 10,000 | 4.149 | 7.013 | 22.290 | 0.19 | 0.59 |
-| polygon-polygon, contains | 10 | 18.011 | 14.987 | 41.224 | 0.44 | 1.20 |
-| polygon-polygon, contains | 100 | 2.714 | 2.568 | 10.249 | 0.26 | 1.06 |
-| polygon-polygon, contains | 1,000 | 2.405 | 2.452 | 5.788 | 0.42 | 0.98 |
-| polygon-polygon, contains | 10,000 | 2.510 | 2.564 | 11.611 | 0.22 | 0.98 |
-| polygon-polygon, touches | 10 | 21.487 | 17.134 | 63.335 | 0.34 | 1.25 |
-| polygon-polygon, touches | 100 | 5.328 | 5.512 | 17.626 | 0.30 | 0.97 |
-| polygon-polygon, touches | 1,000 | 3.392 | 4.801 | 10.934 | 0.31 | 0.71 |
-| polygon-polygon, touches | 10,000 | 4.151 | 7.003 | 22.591 | 0.18 | 0.59 |
-| polygon-polygon, relate | 10 | 50.192 | 40.926 | 131.615 | 0.38 | 1.23 |
-| polygon-polygon, relate | 100 | 18.076 | 19.751 | 51.552 | 0.35 | 0.92 |
-| polygon-polygon, relate | 1,000 | 73.320 | 111.198 | 223.654 | 0.33 | 0.66 |
-| polygon-polygon, relate | 10,000 | 902.750 | 1225.533 | 2936.291 | 0.31 | 0.74 |
-| line-polygon, intersects | 10 | 10.319 | 9.572 | 28.990 | 0.36 | 1.08 |
-| line-polygon, intersects | 100 | 2.622 | 3.162 | 8.563 | 0.31 | 0.83 |
-| line-polygon, intersects | 1,000 | 1.724 | 3.102 | 5.449 | 0.32 | 0.56 |
-| line-polygon, intersects | 10,000 | 2.585 | 2.431 | 4.197 | 0.62 | 1.06 |
-| line-polygon, crosses | 10 | 32.728 | 29.877 | 77.828 | 0.42 | 1.10 |
-| line-polygon, crosses | 100 | 11.746 | 12.235 | 43.897 | 0.27 | 0.96 |
-| line-polygon, crosses | 1,000 | 21.751 | 28.399 | 71.415 | 0.30 | 0.77 |
-| line-polygon, crosses | 10,000 | 100.740 | 136.445 | 263.332 | 0.38 | 0.74 |
-| line-polygon, relate | 10 | 51.053 | 42.818 | 117.913 | 0.43 | 1.19 |
-| line-polygon, relate | 100 | 22.311 | 22.623 | 63.250 | 0.35 | 0.99 |
-| line-polygon, relate | 1,000 | 63.043 | 73.852 | 158.483 | 0.40 | 0.85 |
-| line-polygon, relate | 10,000 | 599.290 | 679.339 | 1396.850 | 0.43 | 0.88 |
-| polygon-points, contains | 10 | 0.266 | 0.512 | 2.234 | 0.12 | 0.52 |
-| polygon-points, contains | 100 | 0.504 | 1.298 | 3.965 | 0.13 | 0.39 |
-| polygon-points, contains | 1,000 | 1.740 | 8.705 | 15.522 | 0.11 | 0.20 |
-| polygon-points, contains | 10,000 | 13.961 | 84.111 | 129.072 | 0.11 | 0.17 |
-| polygon-points prepared, contains | 10 | 0.282 | 0.335 | 0.250 | 1.13 | 0.84 |
-| polygon-points prepared, contains | 100 | 0.476 | 0.592 | 0.671 | 0.71 | 0.80 |
-| polygon-points prepared, contains | 1,000 | 2.237 | 2.779 | 4.753 | 0.47 | 0.80 |
-| polygon-points prepared, contains | 10,000 | 23.567 | 28.876 | 45.418 | 0.52 | 0.82 |
-| polygon-small, intersects | 10 | 1.579 | 1.172 | 6.354 | 0.25 | 1.35 |
-| polygon-small, intersects | 100 | 3.656 | 3.640 | 15.657 | 0.23 | 1.00 |
-| polygon-small, intersects | 1,000 | 23.915 | 27.669 | 75.307 | 0.32 | 0.86 |
-| polygon-small, intersects | 10,000 | 240.639 | 320.932 | 767.876 | 0.31 | 0.75 |
-| polygon-small prepared, intersects | 10 | 1.371 | 1.099 | 1.892 | 0.72 | 1.25 |
-| polygon-small prepared, intersects | 100 | 2.160 | 1.853 | 3.782 | 0.57 | 1.17 |
-| polygon-small prepared, intersects | 1,000 | 4.756 | 4.710 | 12.770 | 0.37 | 1.01 |
-| polygon-small prepared, intersects | 10,000 | 29.872 | 32.418 | 92.164 | 0.32 | 0.92 |
-| polygon-small prepared, contains | 10 | 1.996 | 1.579 | 2.342 | 0.85 | 1.26 |
-| polygon-small prepared, contains | 100 | 2.924 | 2.752 | 4.111 | 0.71 | 1.06 |
-| polygon-small prepared, contains | 1,000 | 11.594 | 12.560 | 21.118 | 0.55 | 0.92 |
-| polygon-small prepared, contains | 10,000 | 96.076 | 113.631 | 183.038 | 0.52 | 0.85 |
-| polygon-small prepared, relate | 10 | 3.604 | 2.803 | 8.829 | 0.41 | 1.29 |
-| polygon-small prepared, relate | 100 | 5.507 | 5.033 | 13.664 | 0.40 | 1.09 |
-| polygon-small prepared, relate | 1,000 | 22.762 | 26.854 | 55.961 | 0.41 | 0.85 |
-| polygon-small prepared, relate | 10,000 | 185.932 | 249.921 | 476.695 | 0.39 | 0.74 |
-| 1 thread, intersects | 100 | 213.149 | 228.709 | 734.099 | 0.29 | 0.93 |
-| 4 threads, intersects | 100 | 53.789 | 80.663 | 237.064 | 0.23 | 0.67 |
-| 6 threads, intersects | 100 | 35.450 | 40.332 | 155.072 | 0.23 | 0.88 |
-| 12 threads, intersects | 100 | 27.613 | 31.587 | 146.707 | 0.19 | 0.87 |
-| 1 thread, relate | 100 | 752.262 | 816.405 | 2182.975 | 0.34 | 0.92 |
-| 4 threads, relate | 100 | 199.287 | 232.271 | 760.350 | 0.26 | 0.86 |
-| 6 threads, relate | 100 | 133.609 | 140.251 | 560.648 | 0.24 | 0.95 |
-| 12 threads, relate | 100 | 107.249 | 113.989 | 494.013 | 0.22 | 0.94 |
+| polygon-polygon, intersects | 10 | 19.238 | 15.141 | 61.605 | 0.31 | 1.27 |
+| polygon-polygon, intersects | 100 | 5.328 | 5.481 | 17.938 | 0.30 | 0.97 |
+| polygon-polygon, intersects | 1,000 | 3.494 | 4.772 | 11.411 | 0.31 | 0.73 |
+| polygon-polygon, intersects | 10,000 | 4.122 | 7.029 | 22.432 | 0.18 | 0.59 |
+| polygon-polygon, contains | 10 | 17.027 | 15.087 | 40.796 | 0.42 | 1.13 |
+| polygon-polygon, contains | 100 | 2.776 | 2.585 | 10.200 | 0.27 | 1.07 |
+| polygon-polygon, contains | 1,000 | 2.391 | 2.413 | 5.888 | 0.41 | 0.99 |
+| polygon-polygon, contains | 10,000 | 2.512 | 2.579 | 11.636 | 0.22 | 0.97 |
+| polygon-polygon, touches | 10 | 21.694 | 17.371 | 62.722 | 0.35 | 1.25 |
+| polygon-polygon, touches | 100 | 5.313 | 5.498 | 17.572 | 0.30 | 0.97 |
+| polygon-polygon, touches | 1,000 | 3.400 | 4.780 | 10.902 | 0.31 | 0.71 |
+| polygon-polygon, touches | 10,000 | 4.121 | 7.072 | 23.277 | 0.18 | 0.58 |
+| polygon-polygon, relate | 10 | 48.999 | 41.426 | 130.931 | 0.37 | 1.18 |
+| polygon-polygon, relate | 100 | 17.898 | 19.872 | 51.541 | 0.35 | 0.90 |
+| polygon-polygon, relate | 1,000 | 72.092 | 111.317 | 223.828 | 0.32 | 0.65 |
+| polygon-polygon, relate | 10,000 | 891.727 | 1225.671 | 2946.900 | 0.30 | 0.73 |
+| line-polygon, intersects | 10 | 10.346 | 9.615 | 28.842 | 0.36 | 1.08 |
+| line-polygon, intersects | 100 | 2.654 | 3.168 | 8.531 | 0.31 | 0.84 |
+| line-polygon, intersects | 1,000 | 1.706 | 3.105 | 5.435 | 0.31 | 0.55 |
+| line-polygon, intersects | 10,000 | 2.566 | 2.431 | 4.181 | 0.61 | 1.06 |
+| line-polygon, crosses | 10 | 31.898 | 30.231 | 77.558 | 0.41 | 1.06 |
+| line-polygon, crosses | 100 | 11.730 | 12.579 | 43.945 | 0.27 | 0.93 |
+| line-polygon, crosses | 1,000 | 21.208 | 28.408 | 71.186 | 0.30 | 0.75 |
+| line-polygon, crosses | 10,000 | 98.223 | 136.777 | 262.419 | 0.37 | 0.72 |
+| line-polygon, relate | 10 | 49.589 | 42.914 | 117.111 | 0.42 | 1.16 |
+| line-polygon, relate | 100 | 22.367 | 22.740 | 63.249 | 0.35 | 0.98 |
+| line-polygon, relate | 1,000 | 62.513 | 73.831 | 158.079 | 0.40 | 0.85 |
+| line-polygon, relate | 10,000 | 591.501 | 680.999 | 1401.319 | 0.42 | 0.87 |
+| polygon-points, contains | 10 | 0.267 | 0.518 | 2.186 | 0.12 | 0.51 |
+| polygon-points, contains | 100 | 0.496 | 1.299 | 3.958 | 0.13 | 0.38 |
+| polygon-points, contains | 1,000 | 1.757 | 8.665 | 15.474 | 0.11 | 0.20 |
+| polygon-points, contains | 10,000 | 13.888 | 84.155 | 129.000 | 0.11 | 0.17 |
+| polygon-points prepared, contains | 10 | 0.282 | 0.336 | 0.251 | 1.12 | 0.84 |
+| polygon-points prepared, contains | 100 | 0.476 | 0.593 | 0.668 | 0.71 | 0.80 |
+| polygon-points prepared, contains | 1,000 | 2.235 | 2.768 | 4.751 | 0.47 | 0.81 |
+| polygon-points prepared, contains | 10,000 | 23.726 | 26.890 | 45.525 | 0.52 | 0.88 |
+| polygon-small, intersects | 10 | 1.502 | 1.156 | 6.079 | 0.25 | 1.30 |
+| polygon-small, intersects | 100 | 3.678 | 3.631 | 15.683 | 0.23 | 1.01 |
+| polygon-small, intersects | 1,000 | 23.977 | 27.672 | 75.456 | 0.32 | 0.87 |
+| polygon-small, intersects | 10,000 | 240.422 | 320.838 | 767.115 | 0.31 | 0.75 |
+| polygon-small prepared, intersects | 10 | 1.281 | 1.096 | 1.855 | 0.69 | 1.17 |
+| polygon-small prepared, intersects | 100 | 2.147 | 1.856 | 3.758 | 0.57 | 1.16 |
+| polygon-small prepared, intersects | 1,000 | 4.697 | 4.720 | 12.660 | 0.37 | 1.00 |
+| polygon-small prepared, intersects | 10,000 | 29.649 | 30.147 | 92.082 | 0.32 | 0.98 |
+| polygon-small prepared, contains | 10 | 1.834 | 1.570 | 2.292 | 0.80 | 1.17 |
+| polygon-small prepared, contains | 100 | 2.885 | 2.753 | 4.110 | 0.70 | 1.05 |
+| polygon-small prepared, contains | 1,000 | 11.306 | 12.578 | 21.022 | 0.54 | 0.90 |
+| polygon-small prepared, contains | 10,000 | 92.255 | 111.115 | 180.900 | 0.51 | 0.83 |
+| polygon-small prepared, relate | 10 | 3.353 | 2.794 | 8.712 | 0.38 | 1.20 |
+| polygon-small prepared, relate | 100 | 5.446 | 5.050 | 13.612 | 0.40 | 1.08 |
+| polygon-small prepared, relate | 1,000 | 22.188 | 26.896 | 56.050 | 0.40 | 0.82 |
+| polygon-small prepared, relate | 10,000 | 178.185 | 248.042 | 480.421 | 0.37 | 0.72 |
+| 1 thread, intersects | 100 | 213.749 | 231.423 | 733.610 | 0.29 | 0.92 |
+| 4 threads, intersects | 100 | 55.328 | 81.434 | 232.661 | 0.24 | 0.68 |
+| 6 threads, intersects | 100 | 40.505 | 39.779 | 158.851 | 0.25 | 1.02 |
+| 12 threads, intersects | 100 | 27.434 | 31.849 | 140.534 | 0.20 | 0.86 |
+| 1 thread, relate | 100 | 748.660 | 817.685 | 2158.591 | 0.35 | 0.92 |
+| 4 threads, relate | 100 | 198.622 | 232.360 | 748.797 | 0.27 | 0.85 |
+| 6 threads, relate | 100 | 133.795 | 140.694 | 537.377 | 0.25 | 0.95 |
+| 12 threads, relate | 100 | 106.314 | 114.865 | 497.062 | 0.21 | 0.93 |

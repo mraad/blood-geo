@@ -39,8 +39,8 @@ fails with `RelateError`.
 
 | | Apple M4 Max | Intel Xeon E5-1620 v3, Linux | NVIDIA GB10, Linux | Intel Xeon W-2133, Windows |
 |---|---:|---:|---:|---:|
-| Faster than GEOS | 60 of 60 rows | 56 of 58 | 58 of 60 | 59 of 60 |
-| Time compared with GEOS, median | 0.29× | 0.35× | 0.34× | 0.33× |
+| Faster than GEOS | 60 of 60 rows | 57 of 58 | 58 of 60 | 59 of 60 |
+| Time compared with GEOS, median | 0.29× | 0.35× | 0.33× | 0.32× |
 | Random pairs compared with GEOS | 310,000 | 155,000 | 310,000 | 123,000, through the answers of the Mac |
 | Unexplained differences | 0 | 0 | 0 | 0 |
 
@@ -48,12 +48,12 @@ Time for one pair of shapes with 100 vertices on the M4 Max, one thread, in µs:
 
 | | Blood | Zen C | GEOS | Rust `geo` |
 |---|---:|---:|---:|---:|
-| Do two polygons intersect? | 0.65 | 1.05 | 2.85 | 10.80 |
-| The matrix of two polygons | 2.67 | 3.41 | 9.58 | 37.41 |
-| Does a line cross a polygon? | 1.62 | 2.31 | 7.26 | 31.44 |
-| Is a point in a polygon? | 0.071 | 0.134 | 0.342 | 0.075 |
+| Do two polygons intersect? | 0.66 | 1.04 | 2.80 | 10.75 |
+| The matrix of two polygons | 2.63 | 3.41 | 9.46 | 37.49 |
+| Does a line cross a polygon? | 1.60 | 2.37 | 7.25 | 31.35 |
+| Is a point in a polygon? | 0.071 | 0.133 | 0.344 | 0.076 |
 
-- `geo.join` finds the zone of 20,000 points among 2,500 zones in 4.7 ms. A test of every pair takes 354 ms.
+- `geo.join` finds the zone of 20,000 points among 2,500 zones in 4.8 ms. A test of every pair takes 361 ms.
 - Blood isn't always the fastest: Zen C wins about a third of the rows, most of them with 10 vertices. Zen C doesn't have the latest improvements of this library.
 - Blood uses the most memory, 1.1 to 2.7 times that of Zen C and GEOS.
 - "Explained" differences are pairs where GEOS crashes. [docs/known.md](docs/known.md) lists them.
