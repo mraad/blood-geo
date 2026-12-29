@@ -36,3 +36,18 @@ Causes of the 491 wrong pairs at normal sizes, sorted by a script from the shape
 
 Example with integers: `POLYGON ((2 2, 4 2, 4 4, 2 4, 2 2))` is covered by
 `GEOMETRYCOLLECTION (POLYGON ((4 1, -2 3, -4 9, 0 9, 4 9, 4 1)), MULTIPOINT ((5 0)))`. GEOS gives `2F2111212`, and the exact matrix is `2FF11F212`.
+
+## Do `is_valid`, `repair` and `fits` help?
+
+The same 60,000 pairs, with `geo` 0.2.0 and zenc-geo 0.2.0. Both libraries have the same counts, and their 120,000 repairs are the same shapes.
+"Normal" is without coordinates near 1e155 or 1e-170. The truth for a repaired pair is the exact answer for the repaired shapes.
+
+| Normal pairs | Pairs | Wrong |
+|---|---|---|
+| Both shapes valid | 28,850 | 491 |
+| The same after `repair`, which returns valid shapes unchanged | 28,850 | 491 |
+| One or both invalid, not repaired | 14,065 | 5,091 |
+| The same after `repair` | 14,065 | 266 |
+
+- `is_valid` agrees with the exact judge for all 42,915 normal pairs, and all 14,065 repairs are exactly valid.
+- `fits` with limits of 1e9 stops 1,253 of the 3,087 wrong pairs with extreme coordinates. The other 1,834 have coordinates near 1e-170, which lie inside any limits.
