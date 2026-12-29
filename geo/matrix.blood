@@ -29,7 +29,7 @@ priv fn index_of(l: Location) -> u64 {
 }
 
 @derive(Copy, Eq, Show)
-priv enum Predicate {
+pub enum Predicate {
     Intersects,
     Disjoint,
     Equals,
