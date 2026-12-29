@@ -1,0 +1,6 @@
+/// `pip`: finds the zone of each point of a file. `../run.sh` checks it with `sample/`.
+Package {
+    name: "pip"
+    entry: "pip.main"
+    deps: [Dep { name: "geo", caps: [] }]
+}

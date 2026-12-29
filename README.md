@@ -63,6 +63,7 @@ Time for one pair of shapes with 100 vertices on the M4 Max, one thread, in µs:
 | Is a point in a polygon? | 0.071 | 0.133 | 0.344 | 0.076 |
 
 - `geo.join` finds the zone of 20,000 points among 2,500 zones in 4.8 ms. A test of every pair takes 361 ms.
+- On real map data, 5,000,000 points and 27,742 polygons, one thread takes 1.40 s on the GB10. GEOS takes 1.15 to 1.43 s: its test is slower, but its index is faster ([results/pip.md](results/pip.md)).
 - Blood isn't always the fastest: Zen C wins about a third of the rows, most of them with 10 vertices. Zen C doesn't have the latest improvements of this library.
 - Blood uses the most memory, 1.1 to 2.7 times that of Zen C and GEOS.
 - [docs/known.md](docs/known.md) lists why GEOS is wrong in some pairs.
@@ -91,7 +92,7 @@ A collection of polygons that overlap can take up to twice as long (`results/exa
 | Folder | Content |
 |---|---|
 | `geo/` | The library, in pure Blood: no host access and no C code |
-| `examples/` | A short example of each part of the library |
+| `examples/` | A short example of each part of the library, and [`pip/`](examples/pip/main.blood): the polygon of each point of a file |
 | `parity/` | The exact judge, and the comparisons with GEOS |
 | `bench/`, `bench.sh` | Times against Zen C, GEOS and Rust `geo`, on macOS, Linux and Windows |
 | `smoke/`, `smoke.sh` | The first feasibility test. Of the Blood packages, only this one links GEOS |
@@ -118,7 +119,7 @@ They need GEOS 3.15.1, and [zenc-geo](https://github.com/mraad/zenc-geo) (with t
 
 - 2D only. It doesn't make an intersection or a buffer.
 - The speed of `is_valid` and `repair` isn't compared with GEOS.
-- The test shapes are synthetic, or come from the test files of GEOS and JTS. Real map data isn't measured.
+- The test shapes are synthetic, or come from the test files of GEOS and JTS. Only point in polygon was run on real map data.
 - On Windows, the exact judge wasn't run. The answers there have the same bits as on the Mac.
 
 ## Documentation
@@ -127,7 +128,7 @@ They need GEOS 3.15.1, and [zenc-geo](https://github.com/mraad/zenc-geo) (with t
 - [Benchmarks](docs/benchmarks.md): all times on four processors
 - [Known GEOS cases](docs/known.md): where GEOS is wrong or crashes, and what `geo` does
 - [Notes about Blood](docs/blood-notes.md): what we learned about the language
-- Reports: [smoke test](results/smoke.md), phases [1](results/phase1.md), [2](results/phase2.md), [3](results/phase3.md), [4](results/phase4.md), [5](results/phase5.md), [6](results/phase6.md), [geo 0.1.1](results/geo-0.1.1.md), [validity and repair](results/repair.md), [exact answers](results/exact.md), and [Blood 0.0.26](results/blood-0.0.26.md)
+- Reports: [smoke test](results/smoke.md), phases [1](results/phase1.md), [2](results/phase2.md), [3](results/phase3.md), [4](results/phase4.md), [5](results/phase5.md), [6](results/phase6.md), [geo 0.1.1](results/geo-0.1.1.md), [validity and repair](results/repair.md), [exact answers](results/exact.md), [Blood 0.0.26](results/blood-0.0.26.md), and [point in polygon on map data](results/pip.md)
 
 Related projects: [zenc-geo](https://github.com/mraad/zenc-geo), [rattle-geo](https://github.com/mraad/rattle-geo) and [hare-geo](https://github.com/mraad/hare-geo).
 
