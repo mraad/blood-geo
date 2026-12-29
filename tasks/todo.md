@@ -13,5 +13,6 @@
 - [x] `geo` 0.1.1: segment pairs with separate boxes are left out sooner. Compared and measured on four machines (`results/geo-0.1.1.md`)
 - [x] Range check (`fits`), `is_valid` and `repair`, each a call of its own (`results/repair.md`)
 - [x] `geo` 0.3.0: exact answers, with `parity/exact.py` as the judge (`results/exact.md`)
-- [ ] `repair` of 0.3.0 on Windows, and the times of 0.3.0 on Linux and Windows
-- [ ] The comparison of `is_valid` and `repair` on x86-64 Linux, and their times against GEOS
+- [x] Blood 0.0.26, with all comparisons on four machines, also `repair` on Windows and `is_valid` and `repair` on x86-64 Linux (`results/blood-0.0.26.md`)
+- [ ] The times of 0.3.0 on Linux and Windows
+- [ ] The times of `is_valid` and `repair` against GEOS
