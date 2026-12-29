@@ -235,3 +235,44 @@ test "a closed line before an open one doesn't hide the end of the open one" {
     lines.end()?
     assert Builder.finish(move lines)?.relate(shape(.Point, [[6.0, 4.0]])?)? == "FF1FF00F2"
 }
+
+/// 100 small squares that overlap, all in `0 0, 11 11`.
+priv fn many_squares() -> Geom fails { Error } {
+    let b = Builder.new()
+    b.begin(.Collection)?
+    for i in 0..10 {
+        for j in 0..10 {
+            let x = i.to_f64() + 0.5 * (j % 2).to_f64()
+            add(mut b, .Polygon, [box_ring(x, j.to_f64(), x + 1.25, j.to_f64() + 1.25)])?
+        }
+    }
+    b.end()?
+    Builder.finish(move b)?
+}
+
+/// A square ring with 100 points on each side.
+priv fn long_ring(x0: f64, y0: f64, size: f64) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for side in 0..4 {
+        for i in 0..100 {
+            let t = size * i.to_f64() / 100.0
+            out.push(x0 + (if side == 0 { t } else if side == 1 { size } else if side == 2 { size - t } else { 0.0 }))
+            out.push(y0 + (if side == 0 { 0.0 } else if side == 1 { t } else if side == 2 { size } else { size - t }))
+        }
+    }
+    out.push(x0)
+    out.push(y0)
+    out
+}
+
+// With so many points, `has_many_points` is true.
+test "a large collection of polygons that overlap" {
+    let squares = many_squares()?
+    let around = shape(.Polygon, [long_ring(-10.0, -10.0, 40.0)])?
+    let in_hole = shape(.Polygon, [long_ring(-10.0, -10.0, 40.0), long_ring(-1.0, -1.0, 16.0)])?
+    // One square covers this hole.
+    let small_hole = shape(.Polygon, [long_ring(-10.0, -10.0, 40.0), long_ring(5.1, 5.1, 0.5)])?
+    assert squares.relate(around)? == "2FF1FF212" && around.relate(squares)? == "212FF1FF2"
+    assert squares.relate(in_hole)? == "FF2FF1212" && in_hole.relate(squares)? == "FF2FF1212"
+    assert squares.relate(small_hole)? == "2121FF212" && squares.prepare().relate(small_hole)? == "2121FF212"
+}

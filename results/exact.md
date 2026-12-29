@@ -69,8 +69,21 @@ answers, plain and prepared.
   rounds, and most of these have extreme coordinates.
 - Against GEOS 3.15.1 built with gcc, `parity/relate.sh 20000 5` counts 14,020 different results of 840,000, and 660 of 198,198 in the test files. The judge above decides about these.
 - `parity/repair.sh 60000 9`: 19,786 repaired, 0 mismatches. 612 shapes with extreme coordinates are valid, and GEOS calls them invalid.
-- Time of 52 rows of `bench/`, 0.3.0 divided by 0.2.0: median 0.99, slowest row 1.10 (polygon-polygon relate, 10,000 vertices). All checksums are equal.
-- The slowest pair of the test files (`TestOverlay-shapely-829:1`, 84 calls): 19 s before, 21 s now. The judge agrees with its answers.
+- Time of 52 rows of `bench/`, 0.3.0 divided by 0.2.0: median 0.99, slowest row 1.09 (polygon-polygon relate, 10,000 vertices). All checksums are equal.
+- Collections of squares that overlap, with one polygon around them. The exact answer needs the location of each corner and each crossing of the squares. 84 calls,
+  processor time, equal answers:
+
+  | Squares | Vertices of the polygon | 0.2.0 | 0.3.0 |
+  |---|---|---|---|
+  | 3,600, all inside | 14,400 | 1.38 s | 2.65 s |
+  | 900, all inside | 3,600 | 0.16 s | 0.38 s |
+  | 900, some cross the polygon | 3,600 | 0.14 s | 0.36 s |
+  | 9, all inside, 2,000 pairs | 40 | 0.55 s | 0.88 s |
+
+- The slowest pair of the test files (`TestOverlay-shapely-829:1`, 84 calls): 19 s before, 18 s now. The judge agrees with its answers.
 - Intel Xeon E5-1620 v3 with Linux and Intel Xeon W-2133 with Windows: the unit tests and the examples pass. All answers of the predicates and `is_valid` have the same bits as on the
   Mac, for 40,000 random pairs, 10,300 with many vertices, 20,000 with NaN or infinity, and the 4,677 pairs of the test files. The same is true for zenc-geo.
-- Not run on Linux and Windows: the exact judge itself, `repair`, and the times.
+- NVIDIA GB10 (arm64) with Linux and gcc 16.2, `PLATFORM=linux/arm64 parity/linux.sh 200000 23`: all checks pass. The judge finds 0 wrong in 31,033 pairs, 90,012 shapes and
+  10,000,000 cases of the arithmetic, and `repair` has 71,923 repairs and 0 mismatches.
+- Not run on the two Intel machines: the exact judge itself, `repair`, and the times. The location of many points by height (`Side.rays`) came after their runs. On the Mac it changes
+  none of the answers compared there.

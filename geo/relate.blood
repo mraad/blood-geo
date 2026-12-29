@@ -134,6 +134,12 @@ fails { NonFinite, RelateError } {
 /// Whether the boundary of the areas isn't simply that of the rings: polygons of a collection can overlap.
 priv fn is_union(s: Side) -> bool { s.polygonal_count > 1 && s.is_finite }
 
+/// Whether [[union_vertices]] and [[raise_lone_crossing]] can locate so many points of `g` in `o` that slabs save time.
+priv fn has_many_points(p: Progress, g: Geom, me: Side, o: Geom, other: Side) -> bool {
+    is_union(me) && other.has_areas && needs_self_noding(p) && g.xs.len() >= 200 && o.xs.len() >= 64 && o.is_moderate
+        && rects_meet(g.elems[0].envelope, o.elems[0].envelope)
+}
+
 /// The cells from a boundary point of an area that lies inside an area of the other geometry, or outside it.
 priv fn raise_boundary_in(mut p: Progress, is_a: bool, l: Location) fails { RelateError } {
     raise(mut p, is_a, .Interior, l, 2)?
@@ -248,7 +254,7 @@ fails { NonFinite, RelateError } {
                     if p.known.is_some() { return }
                 }
             }
-            if is_area && is_union(me) {
+            if is_area && is_union(me) && needs_self_noding(p) {
                 union_vertices(mut p, is_a, g, me, o, other, i)?
                 if p.known.is_some() { return }
             }
@@ -741,8 +747,8 @@ priv fn answer_from_envelopes(p: Progress, a: Geom, b: Geom) -> Option<bool> {
 priv fn run(mut p: Progress, a: Geom, b: Geom) -> bool fails { NonFinite, RelateError } {
     if answer_from_envelopes(p, a, b) is .Some(known) { return known }
     if p.op == .Intersects {
-        if is_rectangle(a) { return rectangle_meets(a, b, .None)? }
-        if is_rectangle(b) { return rectangle_meets(b, a, .None)? }
+        if is_rectangle(a) { return rectangle_meets(a, b, .None, .None)? }
+        if is_rectangle(b) { return rectangle_meets(b, a, .None, .None)? }
     }
     let is_finite = a.is_finite && b.is_finite
     if is_finite && a.elems[0].kind == .Polygon && !a.elems[0].is_empty && is_one_point(b) && follows_from_point(p) {
@@ -756,6 +762,8 @@ priv fn run(mut p: Progress, a: Geom, b: Geom) -> bool fails { NonFinite, Relate
     let are_points = sa.real_dim == 0 && sb.real_dim == 0
     if are_points || sa.has_points { sa.points = points_of(a, is_finite, are_points) }
     if are_points || sb.has_points { sb.points = points_of(b, is_finite, are_points) }
+    if has_many_points(p, a, sa, b, sb) { sb.rays = .Some(slabs_of(b)) }
+    if has_many_points(p, b, sb, a, sa) { sa.rays = .Some(slabs_of(a)) }
     finish(mut p, a, sa, b, sb)?
 }
 
@@ -763,8 +771,8 @@ priv fn run(mut p: Progress, a: Geom, b: Geom) -> bool fails { NonFinite, Relate
 priv fn run_prepared(mut p: Progress, a: Prepared, b: Geom) -> bool fails { NonFinite, RelateError } {
     if answer_from_envelopes(p, a.geom, b) is .Some(known) { return known }
     if p.op == .Intersects {
-        if is_rectangle(a.geom) { return rectangle_meets(a.geom, b, .None)? }
-        if is_rectangle(b) { return rectangle_meets(b, a.geom, a.side.index)? }
+        if is_rectangle(a.geom) { return rectangle_meets(a.geom, b, .None, .None)? }
+        if is_rectangle(b) { return rectangle_meets(b, a.geom, a.side.index, a.side.rays)? }
     }
     if point_in_prepared(p, a, b)? is .Some(known) { return known }
     let sb = side_of(b, true)
@@ -773,6 +781,7 @@ priv fn run_prepared(mut p: Progress, a: Prepared, b: Geom) -> bool fails { NonF
     if answer_from_shape(p, a.geom, b) is .Some(known) { return known }
     let are_points = a.side.real_dim == 0 && sb.real_dim == 0
     if are_points || sb.has_points { sb.points = points_of(b, true, are_points) }
+    if has_many_points(p, a.geom, a.side, b, sb) { sb.rays = .Some(slabs_of(b)) }
     finish(mut p, a.geom, a.side, b, sb)?
 }
 
@@ -878,8 +887,8 @@ pub fn Geom.prepare(move g: Geom) -> Prepared {
             let x = index_of_edges(move edges)
             x.tree = chain_tree(x.edges, false)
             x.vertices = vertex_table(x.edges)
-            x.slabs = slabs_of(g)
             side.index = .Some(move x)
+            side.rays = .Some(slabs_of(g))
         }
         // Only for a coordinate that isn't finite.
         .Err(_) => {}

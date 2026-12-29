@@ -29,6 +29,8 @@ priv struct Side {
     priv ends: PointSet,
     /// Only for a prepared geometry.
     priv index: Option<Index>,
+    /// For a prepared geometry, or if many points are to be located.
+    priv rays: Option<Slabs>,
 }
 
 priv fn is_line(k: Kind) -> bool { k == .Line || k == .LinearRing }
@@ -74,7 +76,7 @@ priv fn side_of(g: Geom, is_finite: bool) -> Side {
     let dim: i64 = if has_areas { 2 } else if has_lines { 1 } else if has_points { 0 } else { -1 }
     let real_dim: i64 = if dim == 1 && !is_long { 0 } else { dim }
     let ends = if has_lines { ends_of(g, is_finite) } else { no_points() }
-    Side { dim, real_dim, has_points, has_lines, has_areas, polygonal_count, is_finite, points: no_points(), ends, index: .None }
+    Side { dim, real_dim, has_points, has_lines, has_areas, polygonal_count, is_finite, points: no_points(), ends, index: .None, rays: .None }
 }
 
 priv fn no_points() -> PointSet { PointSet { sorted: [], tree: gnu_set() } }
@@ -265,14 +267,14 @@ priv fn block_parity(q: Point, xs: [f64], ys: [f64]) -> Option<bool> {
 }
 
 /// Location in element `i`, a polygon.
-priv fn locate_in_polygon(g: Geom, index: Option<Index>, i: u64, q: Point) -> Location fails { NonFinite } {
+priv fn locate_in_polygon(g: Geom, rays: Option<Slabs>, i: u64, q: Point) -> Location fails { NonFinite } {
     if g.elems[i].is_empty || !rect_has(g.elems[i].envelope, q) { return .Exterior }
     let shell = g.elems[i].first_ring
     for r in shell..shell + g.elems[i].ring_count {
         let ring = g.rings[r]
         if r > shell && !rect_has(ring.envelope, q) { continue }
-        if index is .Some(x) {
-            let l = locate_in_slab(g, x.slabs, r, q)?
+        if rays is .Some(t) {
+            let l = locate_in_slab(g, t, r, q)?
             if l == .Boundary { return .Boundary }
             if (l == .Interior) == (r > shell) { return .Exterior }
             continue
@@ -289,11 +291,11 @@ priv fn locate_in_polygon(g: Geom, index: Option<Index>, i: u64, q: Point) -> Lo
 }
 
 /// Location in element `i`, a polygon or a multipolygon. The first member that has the point wins.
-priv fn locate_in_polygonal(g: Geom, index: Option<Index>, i: u64, q: Point) -> Location fails { NonFinite } {
-    if g.elems[i].kind == .Polygon { return locate_in_polygon(g, index, i, q)? }
+priv fn locate_in_polygonal(g: Geom, rays: Option<Slabs>, i: u64, q: Point) -> Location fails { NonFinite } {
+    if g.elems[i].kind == .Polygon { return locate_in_polygon(g, rays, i, q)? }
     if !rect_has(g.elems[i].envelope, q) { return .Exterior }
     for k in i + 1..g.elems[i].end {
-        let l = locate_in_polygon(g, index, k, q)?
+        let l = locate_in_polygon(g, rays, k, q)?
         if l != .Exterior { return l }
     }
     .Exterior
@@ -388,7 +390,7 @@ fails { NonFinite, RelateError } {
     let on_edge: u64 = 0
     for i in 0..g.elems.len() {
         if g.elems[i].is_empty || !is_polygonal(g, i) { continue }
-        let l: Location = if own == .Some(i) { .Boundary } else { locate_in_polygonal(g, s.index, i, q)? }
+        let l: Location = if own == .Some(i) { .Boundary } else { locate_in_polygonal(g, s.rays, i, q)? }
         if l == .Interior { return .Interior }
         if l == .Boundary { on_edge += 1 }
     }
@@ -399,14 +401,31 @@ fails { NonFinite, RelateError } {
     }
 }
 
+/// The slab of a crossing, if it is sure.
+priv fn slab_of_spot(t: Slabs, q: Spot) -> Option<u64> {
+    if !q.error.y.is_finite() { return .None }
+    let k = slab_at(t, q.near.y - q.error.y)
+    if slab_at(t, q.near.y + q.error.y) == k { .Some(k) } else { .None }
+}
+
 /// Location of a crossing in element `i`, a polygon.
-priv fn locate_crossing_in_polygon(g: Geom, i: u64, q: Spot) -> Location fails { NonFinite } {
+priv fn locate_crossing_in_polygon(g: Geom, rays: Option<Slabs>, i: u64, q: Spot) -> Location fails { NonFinite } {
     if g.elems[i].is_empty || !is_spot_near(q, g.elems[i].envelope) { return .Exterior }
     let shell = g.elems[i].first_ring
     for r in shell..shell + g.elems[i].ring_count {
         let ring = g.rings[r]
         let is_odd = false
-        if is_spot_near(q, ring.envelope) {
+        let slab: Option<u64> = if rays is .Some(t) { slab_of_spot(t, q) } else { .None }
+        if rays is .Some(t) && slab is .Some(at) {
+            for e in t.edges[first_in_slab(t, at, r)..t.starts[at + 1]] {
+                if e.ring != r { break }
+                match spot_step(q, point_at(g, e.end - 1), point_at(g, e.end))? {
+                    .On => { return .Boundary }
+                    .Cross => { is_odd = !is_odd }
+                    .Miss => {}
+                }
+            }
+        } else if is_spot_near(q, ring.envelope) {
             for k in ring.first + 1..ring.first + ring.count {
                 match spot_step(q, point_at(g, k - 1), point_at(g, k))? {
                     .On => { return .Boundary }
@@ -423,12 +442,20 @@ priv fn locate_crossing_in_polygon(g: Geom, i: u64, q: Spot) -> Location fails {
 /// [[locate_on_polygons]] for a crossing.
 priv fn locate_crossing(g: Geom, s: Side, q: Spot, own: Option<u64>) -> Location fails { NonFinite, RelateError } {
     let on_edge: u64 = 0
+    // A collection can have thousands of polygons, and most of them are away from the point.
+    let x0 = q.near.x - q.error.x
+    let x1 = q.near.x + q.error.x
+    let y0 = q.near.y - q.error.y
+    let y1 = q.near.y + q.error.y
     for i in 0..g.elems.len() {
+        let e = g.elems[i].envelope
+        // An invalid polygon can have a hole outside its envelope, and the crossing on it.
+        if (x1 < e.x0 || x0 > e.x1 || y1 < e.y0 || y0 > e.y1) && own != .Some(i) { continue }
         if g.elems[i].is_empty || !is_polygonal(g, i) { continue }
         let l: Location = if own == .Some(i) { .Boundary } else { .Exterior }
         for k in i..g.elems[i].end {
             if l != .Exterior { break }
-            if g.elems[k].kind == .Polygon { l = locate_crossing_in_polygon(g, k, q)? }
+            if g.elems[k].kind == .Polygon { l = locate_crossing_in_polygon(g, s.rays, k, q)? }
         }
         if l == .Interior { return .Interior }
         if l == .Boundary { on_edge += 1 }

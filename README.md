@@ -81,7 +81,8 @@ examples/run.sh                 # builds the examples and checks their output
 ```
 
 The version of the library is 0.3.0. Its answers are exact, where 0.2.0 copied the wrong answers of GEOS, and `RelateError.EmptyMember` is gone. The other times in
-this repository are those of 0.1.1. On the M4 Max, 0.3.0 takes 0.99 times as long as 0.2.0 in the median of 52 rows, and 1.10 times in the slowest row.
+this repository are those of 0.1.1. On the M4 Max, 0.3.0 takes 0.99 times as long as 0.2.0 in the median of 52 rows, and 1.09 times in the slowest row.
+A collection of polygons that overlap can take up to twice as long (`results/exact.md`).
 
 [docs/guide.md](docs/guide.md) shows how to use the library in your own package.
 

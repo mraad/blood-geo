@@ -31,6 +31,11 @@ def turn(a, b, c):
     return sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]))
 
 
+def same(a, b):
+    """Not `a == b`: for a tuple, Python says that a NaN equals itself."""
+    return a[0] == b[0] and a[1] == b[1]
+
+
 def is_ccw(ring):
     """`Orientation.isCCW` of JTS: the turn at the highest point. None if that isn't finite."""
     n = len(ring) - 1
@@ -44,9 +49,9 @@ def is_ccw(ring):
     while down != at and ring[down][1] == high[1]:
         down = (down + 1) % n
     after, end = ring[down], ring[down - 1 if down > 0 else n - 1]
-    if end != high:
+    if not same(end, high):
         return end[0] < high[0]
-    return low != high and after != high and low != after and turn(low, high, after)
+    return not (same(low, high) or same(after, high) or same(low, after)) and turn(low, high, after)
 
 
 def on(p, a, b):
