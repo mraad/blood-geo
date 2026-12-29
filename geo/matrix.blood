@@ -12,9 +12,6 @@ pub enum RelateError {
     NonFinite,
     /// The pattern doesn't have 9 symbols from `TF*012`.
     BadPattern,
-    /// An empty line next to a point in a collection, against an empty geometry. GEOS crashes there
-    /// (<https://github.com/libgeos/geos/issues/1594>).
-    EmptyMember,
     /// An edge without a direction, or a node without edges.
     Degenerate,
 }

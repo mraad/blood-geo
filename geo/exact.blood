@@ -1,0 +1,232 @@
+/// Exact signs, for the cases where the filters of `robust.blood` aren't sure. Ported from `zenc-geo/relate/exact.zc`.
+///
+/// Each finite `f64` is an integer times a power of 2. With the smallest power of all inputs as the unit, the inputs are integers,
+/// and so are the determinants. A crossing point is a fraction of two integers, so it is never rounded here.
+namespace geo
+
+/// A point of the plane: a vertex, or the crossing of two segments in their interiors.
+@derive(Copy)
+priv struct Spot {
+    /// For a crossing, only near the point.
+    priv near: Point,
+    /// How far `near` can be from the point, in x and y. It can be infinite.
+    priv error: Point,
+    priv segments: Option<[Point; 4]>,
+}
+
+/// The point `(x / w, y / w)`, with `w > 0`.
+priv struct Ratio { priv x: std.bigint.BigInt, priv y: std.bigint.BigInt, priv w: std.bigint.BigInt }
+
+@inline
+priv fn spot(p: Point) -> Spot { Spot { near: p, error: Point { x: 0.0, y: 0.0 }, segments: .None } }
+
+/// The power of 2 of the last bit, plus 1075. A zero has none.
+priv fn unit_of(v: f64) -> u64 {
+    let bits = v.to_bits()
+    if bits << 1 == 0 { return 4096 }
+    std.num.max((bits >> 52) & 2047, 1)
+}
+
+priv fn least_unit(points: [Point]) -> u64 {
+    let unit: u64 = 4096
+    for p in points { unit = std.num.min(unit, std.num.min(unit_of(p.x), unit_of(p.y))) }
+    unit
+}
+
+/// `v` as a multiple of the unit.
+priv fn big(v: f64, unit: u64) -> std.bigint.BigInt {
+    if v == 0.0 { return std.bigint.BigInt.zero() }
+    let bits = v.to_bits()
+    let low = bits & 0xF_FFFF_FFFF_FFFF
+    let digits = std.bigint.BigInt.from_u64(if (bits >> 52) & 2047 > 0 { low | 0x10_0000_0000_0000 } else { low }).shl(unit_of(v) - unit)
+    if v < 0.0 { digits.neg() } else { digits }
+}
+
+priv fn big_sign(v: std.bigint.BigInt) -> i64 { if v.is_neg() { -1 } else if v.is_zero() { 0 } else { 1 } }
+
+/// `(b - a) x (d - c)`
+priv fn big_cross(a: Point, b: Point, c: Point, d: Point, unit: u64) -> std.bigint.BigInt {
+    let l = big(b.x, unit).sub(big(a.x, unit)).mul(big(d.y, unit).sub(big(c.y, unit)))
+    let r = big(b.y, unit).sub(big(a.y, unit)).mul(big(d.x, unit).sub(big(c.x, unit)))
+    l.sub(r)
+}
+
+/// The sign of `(b - a) x (d - c)`.
+@inline(never)
+priv fn cross_sign_exact(a: Point, b: Point, c: Point, d: Point) -> i64 {
+    big_sign(big_cross(a, b, c, d, least_unit([a, b, c, d])))
+}
+
+priv fn spot_unit(s: Spot) -> u64 { if s.segments is .Some(ends) { least_unit(ends) } else { least_unit([s.near]) } }
+
+priv fn ratio(s: Spot, unit: u64) -> Ratio {
+    let .Some(ends) = s.segments else {
+        return Ratio { x: big(s.near.x, unit), y: big(s.near.y, unit), w: std.bigint.BigInt.one() }
+    }
+    let a = ends[0]
+    let b = ends[1]
+    let c = ends[2]
+    let d = ends[3]
+    // a + t (b - a), with t = (c - a) x (d - c) / (b - a) x (d - c)
+    let w = big_cross(a, b, c, d, unit)
+    let t = big_cross(a, c, c, d, unit)
+    if w.is_neg() {
+        w = w.neg()
+        t = t.neg()
+    }
+    let ax = big(a.x, unit)
+    let ay = big(a.y, unit)
+    let x = ax.mul(w).add(t.mul(big(b.x, unit).sub(ax)))
+    let y = ay.mul(w).add(t.mul(big(b.y, unit).sub(ay)))
+    Ratio { x, y, w }
+}
+
+/// The order by x and then y.
+@inline(never)
+priv fn compare_spots_exact(s: Spot, t: Spot) -> i64 {
+    let unit = std.num.min(spot_unit(s), spot_unit(t))
+    let p = ratio(s, unit)
+    let q = ratio(t, unit)
+    let c = big_sign(p.x.mul(q.w).sub(q.x.mul(p.w)))
+    if c != 0 { c } else { big_sign(p.y.mul(q.w).sub(q.y.mul(p.w))) }
+}
+
+/// The sign of `(b - a) x (s - a)`.
+@inline(never)
+priv fn spot_side_exact(a: Point, b: Point, s: Spot) -> i64 {
+    let unit = std.num.min(least_unit([a, b]), spot_unit(s))
+    let q = ratio(s, unit)
+    let ax = big(a.x, unit)
+    let ay = big(a.y, unit)
+    let l = big(b.x, unit).sub(ax).mul(q.y.sub(ay.mul(q.w)))
+    let r = big(b.y, unit).sub(ay).mul(q.x.sub(ax.mul(q.w)))
+    big_sign(l.sub(r))
+}
+
+/// Whether the two ends are the same, in any order.
+@inline
+priv fn is_same_segment(a: Point, b: Point, c: Point, d: Point) -> bool {
+    (same(a, c) && same(b, d)) || (same(a, d) && same(b, c))
+}
+
+/// The order by y of two points with the same x. 0 if it isn't sure.
+priv fn compare_far_y(s: Spot, t: Spot) -> i64 {
+    let gap = s.near.y - t.near.y
+    if gap.abs() > s.error.y + t.error.y { if gap < 0.0 { -1 } else { 1 } } else { 0 }
+}
+
+/// The order of two crossings on the segment `a b`, if y gives it. 0 if it isn't sure.
+priv fn compare_along(s: Spot, t: Spot, a: Point, b: Point, others: [Point; 4]) -> i64 {
+    if !is_same_segment(a, b, others[0], others[1]) && !is_same_segment(a, b, others[2], others[3]) { return 0 }
+    let c = compare_far_y(s, t)
+    if a.x == b.x || (a.x < b.x) == (a.y < b.y) { c } else { -c }
+}
+
+/// The order of two points by x and then y: -1, 0 or 1.
+priv fn compare_spots(s: Spot, t: Spot) -> i64 {
+    let gap = s.near.x - t.near.x
+    let limit = s.error.x + t.error.x
+    if gap.abs() > limit { return if gap < 0.0 { -1 } else { 1 } }
+    if limit == 0.0 {
+        let c = compare_far_y(s, t)
+        if c != 0 { return c }
+    }
+    if s.segments is .Some(u) {
+        if t.segments is .Some(v) {
+            let c = compare_along(s, t, u[0], u[1], v)
+            if c == 0 { c = compare_along(s, t, u[2], u[3], v) }
+            if c != 0 { return c }
+            if is_same_segment(u[0], u[1], v[0], v[1]) && is_same_segment(u[2], u[3], v[2], v[3]) { return 0 }
+            if is_same_segment(u[0], u[1], v[2], v[3]) && is_same_segment(u[2], u[3], v[0], v[1]) { return 0 }
+        }
+    } else if t.segments is .None && s.near.y == t.near.y {
+        return 0
+    }
+    compare_spots_exact(s, t)
+}
+
+/// 1 if `s` is left of the line from `a` to `b`, -1 if it is right, 0 if it is on the line.
+priv fn spot_side(a: Point, b: Point, s: Spot) -> i64 fails { NonFinite } {
+    let .Some(e) = s.segments else { return orientation(a, b, s.near)? }
+    if is_same_segment(a, b, e[0], e[1]) || is_same_segment(a, b, e[2], e[3]) { return 0 }
+    let ux = b.x - a.x
+    let uy = b.y - a.y
+    let l = ux * (s.near.y - a.y)
+    let r = uy * (s.near.x - a.x)
+    let det = l - r
+    let bound = 2.0 * (ux.abs() * s.error.y + uy.abs() * s.error.x) + 1e-15 * (l.abs() + r.abs())
+    if det.abs() > bound && has_room(det) { return if det > 0.0 { 1 } else { -1 } }
+    spot_side_exact(a, b, s)
+}
+
+/// The sign of `s.x - v`.
+priv fn compare_x(s: Spot, v: f64) -> i64 {
+    let gap = s.near.x - v
+    if s.segments is .None || gap.abs() > s.error.x { return sign(gap, 0.0) }
+    -spot_side_exact(Point { x: v, y: 0.0 }, Point { x: v, y: 1.0 }, s)
+}
+
+/// The sign of `s.y - v`.
+priv fn compare_y(s: Spot, v: f64) -> i64 {
+    let gap = s.near.y - v
+    if s.segments is .None || gap.abs() > s.error.y { return sign(gap, 0.0) }
+    spot_side_exact(Point { x: 0.0, y: v }, Point { x: 1.0, y: v }, s)
+}
+
+/// [[ray_step]] for a point that can be a crossing.
+priv fn spot_step(s: Spot, a: Point, b: Point) -> RayStep fails { NonFinite } {
+    let ya = compare_y(s, a.y)
+    let yb = compare_y(s, b.y)
+    if ya == 0 && yb == 0 { return if compare_x(s, a.x) * compare_x(s, b.x) <= 0 { .On } else { .Miss } }
+    if (ya == 0 && compare_x(s, a.x) == 0) || (yb == 0 && compare_x(s, b.x) == 0) { return .On }
+    // The edge has one end above the point, and the other one not above it.
+    if (ya < 0) == (yb < 0) { return .Miss }
+    let side = spot_side(a, b, s)?
+    if side == 0 { return .On }
+    if (side > 0) == (yb < 0) { .Cross } else { .Miss }
+}
+
+/// Whether `s` is on the segment `a b`.
+priv fn is_spot_on(s: Spot, a: Point, b: Point) -> bool fails { NonFinite } {
+    if s.segments is .None { return is_on_segment(s.near, a, b)? }
+    if spot_side(a, b, s)? != 0 { return false }
+    compare_x(s, a.x) * compare_x(s, b.x) <= 0 && compare_y(s, a.y) * compare_y(s, b.y) <= 0
+}
+
+/// Whether the point can be in the box.
+priv fn is_spot_near(s: Spot, r: Rect) -> bool {
+    !(s.near.x + s.error.x < r.x0 || s.near.x - s.error.x > r.x1 || s.near.y + s.error.y < r.y0 || s.near.y - s.error.y > r.y1)
+}
+
+/// The crossing of the segments `a b` and `c d`, which cross in their interiors.
+priv fn crossing_spot(a: Point, b: Point, c: Point, d: Point) -> Spot {
+    let inf = std.f64.INFINITY
+    let (near, w) = crossing_near(a, b, c, d)
+    let s = Spot { near, error: Point { x: inf, y: inf }, segments: .Some([a, b, c, d]) }
+    // The error of [[crossing_near]]: about 1e-30 of the largest terms, which can cancel. The factor leaves room.
+    let px = a.y - b.y
+    let py = b.x - a.x
+    let qx = c.y - d.y
+    let qy = d.x - c.x
+    let l = px * qy
+    let r = qx * py
+    let sum = l.abs() + r.abs()
+    if !(w > 1e-26 * sum) || !(w > 1e-200) || !(sum < 1e200) { return s }
+    let pw = (a.x * b.y).abs() + (b.x * a.y).abs()
+    let qw = (c.x * d.y).abs() + (d.x * c.y).abs()
+    let k = 1e-28 / w
+    let underflow = 1e-280 * (1.0 + px.abs() + py.abs() + qx.abs() + qy.abs()) / w
+    let ex = k * (py.abs() * qw + qy.abs() * pw + s.near.x.abs() * sum) + 3e-16 * s.near.x.abs() + underflow
+    let ey = k * (qx.abs() * pw + px.abs() * qw + s.near.y.abs() * sum) + 3e-16 * s.near.y.abs() + underflow
+    if ex < 1e200 && ey < 1e200 { s.error = Point { x: ex, y: ey } }
+    // A vertical or horizontal segment gives one coordinate without an error.
+    if a.x == b.x || c.x == d.x {
+        s.near.x = if a.x == b.x { a.x } else { c.x }
+        s.error.x = 0.0
+    }
+    if a.y == b.y || c.y == d.y {
+        s.near.y = if a.y == b.y { a.y } else { c.y }
+        s.error.y = 0.0
+    }
+    s
+}

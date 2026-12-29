@@ -1,5 +1,5 @@
-/// The DE-9IM matrix and the predicates of two geometries, with the results of the unprepared C API of GEOS 3.15.1. Where GEOS
-/// gives a wrong answer, so does this. Ported from `zenc-geo/relate/relate.zc` and `edges.zc`.
+/// The DE-9IM matrix and the predicates of two geometries. For valid finite geometries the answers are exact, also where GEOS
+/// 3.15.1 is wrong (`parity/exact.py` is the judge). Ported from `zenc-geo/relate/relate.zc` and `edges.zc`.
 ///
 /// The method is RelateNG (Martin Davis, JTS; LICENSE-JTS.txt): the matrix is built from points where the geometries meet and
 /// from end points and vertices. There is no topology graph, so invalid geometries are no problem.
@@ -37,7 +37,6 @@ priv fn raise_dimensions(mut p: Progress, a: Side, b: Side) fails { RelateError 
 /// The cells of a geometry whose partner is empty.
 priv fn raise_alone(mut p: Progress, s: Side, is_a: bool) fails { RelateError } {
     if s.dim == 1 {
-        if !s.has_lines { fail .EmptyMember }
         if has_boundary(s) { raise(mut p, is_a, .Boundary, .Exterior, 0)? }
     }
     if s.dim == 2 { raise(mut p, is_a, .Boundary, .Exterior, 1)? }
@@ -104,16 +103,17 @@ fails { NonFinite, RelateError } {
         if me.real_dim > 0 && locate(g, me, q, false, .None)?.dim != 0 { continue }
         let t = locate(o, other, q, false, .None)?
         raise(mut p, is_a, .Interior, t.location, 0)?
-        if other.real_dim >= 0 && t.dim == 2 {
+        // Around the point, the area of the other geometry has nothing of this one.
+        if t.dim == 2 && t.location != .Exterior {
             raise(mut p, is_a, .Exterior, .Interior, 2)?
-            raise(mut p, is_a, .Exterior, .Boundary, 1)?
+            if t.location == .Boundary { raise(mut p, is_a, .Exterior, .Boundary, 1)? }
         }
         if p.known.is_some() { return true }
     }
     false
 }
 
-/// One line end against the other geometry. True if it lies outside.
+/// One line end against the other geometry. True if it lies outside and tells all that a line outside can tell.
 priv fn line_end(mut p: Progress, is_a: bool, g: Geom, me: Side, o: Geom, other: Side, q: Point) -> bool
 fails { NonFinite, RelateError } {
     let end = locate_end(g, me, q)?
@@ -121,16 +121,65 @@ fails { NonFinite, RelateError } {
     let t = locate(o, other, q, false, .None)?
     raise(mut p, is_a, end.location, t.location, 0)?
     if other.real_dim >= 0 {
-        if t.dim == 1 && t.location == .Exterior { raise(mut p, is_a, .Interior, .Exterior, 1)? }
+        // Next to its end, the line leaves a point of the other geometry.
+        if t.dim == 0 || (t.dim == 1 && t.location == .Exterior) { raise(mut p, is_a, .Interior, .Exterior, 1)? }
         if t.dim == 2 && t.location != .Boundary {
             raise(mut p, is_a, .Interior, t.location, 1)?
             raise(mut p, is_a, .Exterior, t.location, 2)?
         }
     }
-    t.location == .Exterior
+    t.location == .Exterior && end.location == .Boundary
 }
 
-/// The first vertex of a ring against the other geometry. True if it lies outside.
+/// Whether the boundary of the areas isn't simply that of the rings: polygons of a collection can overlap.
+priv fn is_union(s: Side) -> bool { s.polygonal_count > 1 && s.is_finite }
+
+/// The cells from a boundary point of an area that lies inside an area of the other geometry, or outside it.
+priv fn raise_boundary_in(mut p: Progress, is_a: bool, l: Location) fails { RelateError } {
+    raise(mut p, is_a, .Interior, l, 2)?
+    raise(mut p, is_a, .Boundary, l, 1)?
+    raise(mut p, is_a, .Exterior, l, 2)?
+}
+
+/// Whether [[raise_boundary_in]] has nothing to add.
+priv fn has_boundary_in(p: Progress, is_a: bool, is_inside: bool) -> bool {
+    if !needs_self_noding(p) { return false }
+    let l: u64 = if is_inside { 0 } else { 2 }
+    if is_a {
+        p.cells[l] == 2 && p.cells[3 + l] >= 1 && p.cells[6 + l] == 2
+    } else {
+        p.cells[3 * l] == 2 && p.cells[3 * l + 1] >= 1 && p.cells[3 * l + 2] == 2
+    }
+}
+
+/// The other vertices of a polygon that meets another one of its collection: a part of the boundary of the union can have
+/// another location than the first vertex.
+priv fn union_vertices(mut p: Progress, is_a: bool, g: Geom, me: Side, o: Geom, other: Side, i: u64)
+fails { NonFinite, RelateError } {
+    let box = g.elems[i].envelope
+    let has_meeting = false
+    for k in 0..g.elems.len() {
+        let is_other = k != i && g.elems[k].kind == .Polygon && !g.elems[k].is_empty
+        has_meeting = has_meeting || (is_other && rects_meet(g.elems[k].envelope, box))
+    }
+    if !has_meeting { return }
+    let from = g.elems[i].first_ring
+    for r in g.rings[from..from + g.elems[i].ring_count] {
+        for k in r.first + 1..r.first + r.count {
+            if has_boundary_in(p, is_a, true) && has_boundary_in(p, is_a, false) { return }
+            let q = point_at(g, k)
+            let t = locate(o, other, q, false, .None)?
+            // An edge of the other geometry through the vertex makes it a node.
+            if (t.dim == 1 && t.location != .Exterior) || t.location == .Boundary { continue }
+            let l: Location = if t.dim == 2 { t.location } else { .Exterior }
+            if has_boundary_in(p, is_a, l == .Interior) || locate(g, me, q, true, .None)?.location != .Boundary { continue }
+            raise_boundary_in(mut p, is_a, l)?
+            if p.known.is_some() { return }
+        }
+    }
+}
+
+/// A vertex of a ring against the other geometry. True if it lies outside and tells all that a ring outside can tell.
 priv fn ring_vertex(mut p: Progress, is_a: bool, g: Geom, me: Side, o: Geom, other: Side, q: Point) -> bool
 fails { NonFinite, RelateError } {
     let at = locate(g, me, q, true, .None)?.location
@@ -138,7 +187,7 @@ fails { NonFinite, RelateError } {
     if t.location == .Exterior {
         raise(mut p, is_a, .Interior, .Exterior, 2)?
         if at == .Boundary { raise(mut p, is_a, .Boundary, .Exterior, 1)? }
-        return true
+        return at == .Boundary
     }
     if t.dim == 0 {
         raise(mut p, is_a, at, .Interior, 0)?
@@ -146,7 +195,7 @@ fails { NonFinite, RelateError } {
         if at == .Boundary { raise(mut p, is_a, .Boundary, .Exterior, 1)? }
     } else if t.dim == 1 {
         raise(mut p, is_a, at, t.location, 0)?
-        if at == .Interior { raise(mut p, is_a, .Interior, .Exterior, 2)? }
+        raise(mut p, is_a, .Interior, .Exterior, 2)?
     } else if t.location == .Interior {
         raise(mut p, is_a, .Interior, .Interior, 2)?
         if at == .Boundary {
@@ -199,6 +248,10 @@ fails { NonFinite, RelateError } {
                     if p.known.is_some() { return }
                 }
             }
+            if is_area && is_union(me) {
+                union_vertices(mut p, is_a, g, me, o, other, i)?
+                if p.known.is_some() { return }
+            }
         }
     }
 }
@@ -207,9 +260,12 @@ fails { NonFinite, RelateError } {
 @derive(Copy)
 priv struct Contacts { priv points: [Point; 2], priv count: u64, priv is_proper: bool }
 
-priv fn contacts(p1: Point, p2: Point, q1: Point, q2: Point) -> Contacts fails { NonFinite } {
-    match meeting(p1, p2, q1, q2)? {
-        .Apart => Contacts { points: [p1, p1], count: 0, is_proper: false },
+priv fn contacts(p1: Point, p2: Point, q1: Point, q2: Point) -> Contacts fails { NonFinite } { contacts_of(meeting(p1, p2, q1, q2)?) }
+
+priv fn contacts_of(m: Meeting) -> Contacts {
+    let none = Point { x: 0.0, y: 0.0 }
+    match m {
+        .Apart => Contacts { points: [none, none], count: 0, is_proper: false },
         .Touch { at } => Contacts { points: [at, at], count: 1, is_proper: false },
         .Proper { at } => Contacts { points: [at, at], count: 1, is_proper: true },
         .Overlap { from_point, to_point } => Contacts { points: [from_point, to_point], count: 2, is_proper: false },
@@ -222,6 +278,21 @@ priv struct ChainOf { priv is_a: bool, priv index: u64 }
 
 priv fn edges_with(s: Engine, is_a: bool) -> view Edges { if is_a { s.xa.edges } else { s.xb.edges } }
 
+/// Two segments of A and B that cross in their interiors.
+priv fn cross_segments_of_both(mut p: Progress, mut found: Vec<Section>, s: Engine, is_u_a: bool, u: Segment, is_v_a: bool, v: Segment)
+fails { RelateError } {
+    // Any contact is enough for the predicates that need no nodes.
+    if !needs_self_noding(p) { return raise(mut p, true, .Interior, .Interior, 0)? }
+    let e: view Edges = edges_with(s, is_u_a)
+    let o: view Edges = edges_with(s, is_v_a)
+    if e.paths[u.path].is_area && o.paths[v.path].is_area { raise(mut p, true, .Interior, .Interior, 2)? }
+    let at = crossing_spot(e.points[u.at], e.points[u.at + 1], o.points[v.at], o.points[v.at + 1])
+    found.push(section_at_crossing(e, u, at, o.points[v.at], o.points[v.at + 1]))
+    found.push(section_at_crossing(o, v, at, e.points[u.at], e.points[u.at + 1]))
+    // This can end the search early. [[raise_nodes]] does the same for all nodes.
+    if quick_location(s.ga, s.a, at) is .Some(la) && quick_location(s.gb, s.b, at) is .Some(lb) { raise(mut p, true, la, lb, 0)? }
+}
+
 /// The contact of two segments. Each contact point gives a section of both lines.
 priv fn meet_segments(mut p: Progress, mut found: Vec<Section>, s: Engine, is_u_a: bool, u: Segment, is_v_a: bool, v: Segment)
 fails { NonFinite, RelateError } {
@@ -231,7 +302,9 @@ fails { NonFinite, RelateError } {
     let q2 = edges_with(s, is_v_a).points[v.at + 1]
     // [[meeting]] has the same test first, but most pairs end here, and this saves the call.
     if !boxes_meet(p1, p2, q1, q2) { return }
-    let c = contacts(p1, p2, q1, q2)?
+    let is_finite = s.a.is_finite
+    let c = contacts_of(if is_finite { meeting_kind(p1, p2, q1, q2)? } else { meeting(p1, p2, q1, q2)? })
+    if c.is_proper && is_finite { return cross_segments_of_both(mut p, mut found, s, is_u_a, u, is_v_a, v)? }
     for k in 0..c.count {
         let q = c.points[k]
         if !c.is_proper && !(owns(edges_with(s, is_u_a), u, q) && owns(edges_with(s, is_v_a), v, q)) { continue }
@@ -322,6 +395,8 @@ priv fn is_full(p: Progress) -> bool {
 /// True also if a section isn't one of an area with two edges, for [[star_of]] to decide.
 priv fn share_direction(u: Section, v: Section) -> bool fails { NonFinite, RelateError } {
     if u.side == v.side || !u.is_area || !v.is_area { return true }
+    // Two edges that cross in their interiors have no common direction.
+    if u.crossing.is_some() { return false }
     let .Some(u0) = u.before else { return true }
     let .Some(u1) = u.after else { return true }
     let .Some(v0) = v.before else { return true }
@@ -330,6 +405,15 @@ priv fn share_direction(u: Section, v: Section) -> bool fails { NonFinite, Relat
     if same(o, u0) || same(o, u1) || same(o, v0) || same(o, v1) { return true }
     compare_angles(o, u0, v0)? == 0 || compare_angles(o, u0, v1)? == 0 || compare_angles(o, u1, v0)? == 0
         || compare_angles(o, u1, v1)? == 0
+}
+
+/// A crossing of two polygons of a collection, away from the edges of the other geometry. It can be a corner of the union.
+priv fn raise_lone_crossing(mut p: Progress, is_a: bool, g: Geom, me: Side, o: Geom, other: Side, own: Option<u64>, at: Spot)
+fails { NonFinite, RelateError } {
+    if at.segments is .None || !is_union(me) || (has_boundary_in(p, is_a, true) && has_boundary_in(p, is_a, false)) { return }
+    if locate_node(g, me, at, own)?.location != .Boundary { return }
+    let l: Location = if other.polygonal_count > 0 { locate_crossing(o, other, at, .None)? } else { .Exterior }
+    if l != .Boundary { raise_boundary_in(mut p, is_a, l)? }
 }
 
 /// The cells from the edges around one node.
@@ -342,11 +426,16 @@ fails { NonFinite, RelateError } {
         has_side[side] = true
         if own[side] is .None { own[side] = sections[i].polygonal }
     }
-    if !has_side[0] || !has_side[1] { return }
+    // A vertex has exact coordinates.
+    let k: u64 = 0
+    while k + 1 < sections.len() && sections[k].crossing.is_some() { k += 1 }
+    let q = spot_of(sections[k])
+    if !has_side[1] { return raise_lone_crossing(mut p, true, ga, a, gb, b, own[0], q)? }
+    if !has_side[0] { return raise_lone_crossing(mut p, false, gb, b, ga, a, own[1], q)? }
     let t = star_of(sections)?
-    let q = sections[0].at
-    let pa = locate(ga, a, q, true, own[0])?
-    let pb = locate(gb, b, q, true, own[1])?
+    let pa = locate_node(ga, a, q, own[0])?
+    let pb = locate_node(gb, b, q, own[1])?
+    raise(mut p, true, pa.location, pb.location, 0)?
     fill_star(mut t, 0, pa.dim == 2 && pa.location == .Interior)?
     fill_star(mut t, 1, pb.dim == 2 && pb.location == .Interior)?
     let are_areas = a.dim == 2 && b.dim == 2
@@ -386,32 +475,28 @@ priv fn needs_noding(g: Geom, s: Side) -> bool {
 }
 
 /// Adds the sections where edges of one geometry cross in their interiors. Such a point is a node of both geometries if the
-/// other one has a vertex or a crossing there too. False if rounding makes a contact of two edges depend on their order, or
-/// puts it outside their boxes.
-priv fn self_crossings(mut sections: Vec<Section>, g: Geom, x: Index, box: Rect) -> bool fails { NonFinite } {
+/// other one has a vertex or a crossing there too.
+priv fn self_crossings(mut sections: Vec<Section>, g: Geom, x: Index, box: Rect) fails { NonFinite } {
     for i in 0..x.tree.leaf_count {
         if !is_in_play(g, x.edges, x.edges.chains[x.tree.nodes[i].first], box) { continue }
-        if !cross_tree(mut sections, g, x, box, x.tree.nodes[i].first, i + 1, x.tree.nodes.len() - 1)? { return false }
+        cross_tree(mut sections, g, x, box, x.tree.nodes[i].first, i + 1, x.tree.nodes.len() - 1)?
     }
-    true
 }
 
 /// Chain `c` with the chains below node `n`, but only with leaves from `from` on.
-priv fn cross_tree(mut sections: Vec<Section>, g: Geom, x: Index, box: Rect, c: u64, from: u64, n: u64) -> bool
+priv fn cross_tree(mut sections: Vec<Section>, g: Geom, x: Index, box: Rect, c: u64, from: u64, n: u64)
 fails { NonFinite } {
     let node = x.tree.nodes[n]
     let u = x.edges.chains[c]
-    if !rects_meet(node.envelope, u.envelope) { return true }
+    if !rects_meet(node.envelope, u.envelope) { return }
     if !node.is_leaf {
-        for k in node.first..node.end {
-            if !cross_tree(mut sections, g, x, box, c, from, k)? { return false }
-        }
-        return true
+        for k in node.first..node.end { cross_tree(mut sections, g, x, box, c, from, k)? }
+        return
     }
-    if n < from { return true }
+    if n < from { return }
     let v = x.edges.chains[node.first]
-    if !is_in_play(g, x.edges, v, box) { return true }
-    if u.first == u.last || v.first == v.last { return true }
+    if !is_in_play(g, x.edges, v, box) { return }
+    if u.first == u.last || v.first == v.last { return }
     cross_chains(mut sections, x.edges, u.path, u.first, u.last, v.path, v.first, v.last)?
 }
 
@@ -424,38 +509,30 @@ priv fn cross_chains(
     v: u64,
     b0: u64,
     b1: u64,
-) -> bool fails { NonFinite } {
-    if !boxes_meet(e.points[a0], e.points[a1], e.points[b0], e.points[b1]) { return true }
+) fails { NonFinite } {
+    if !boxes_meet(e.points[a0], e.points[a1], e.points[b0], e.points[b1]) { return }
     if a1 - a0 == 1 && b1 - b0 == 1 {
-        if a1 == b0 || b1 == a0 { return true }
+        if a1 == b0 || b1 == a0 { return }
         return cross_segments(mut sections, e, Segment { path: u, at: a0 }, Segment { path: v, at: b0 })?
     }
     let am = if a1 - a0 > 1 { (a0 + a1) / 2 } else { a1 }
     let bm = if b1 - b0 > 1 { (b0 + b1) / 2 } else { b1 }
-    if !cross_chains(mut sections, e, u, a0, am, v, b0, bm)? { return false }
-    if bm < b1 && !cross_chains(mut sections, e, u, a0, am, v, bm, b1)? { return false }
-    if am == a1 { return true }
-    if !cross_chains(mut sections, e, u, am, a1, v, b0, bm)? { return false }
-    bm == b1 || cross_chains(mut sections, e, u, am, a1, v, bm, b1)?
+    cross_chains(mut sections, e, u, a0, am, v, b0, bm)?
+    if bm < b1 { cross_chains(mut sections, e, u, a0, am, v, bm, b1)? }
+    if am == a1 { return }
+    cross_chains(mut sections, e, u, am, a1, v, b0, bm)?
+    if bm < b1 { cross_chains(mut sections, e, u, am, a1, v, bm, b1)? }
 }
 
-priv fn cross_segments(mut sections: Vec<Section>, e: Edges, u: Segment, v: Segment) -> bool fails { NonFinite } {
+priv fn cross_segments(mut sections: Vec<Section>, e: Edges, u: Segment, v: Segment) fails { NonFinite } {
     let p1 = e.points[u.at]
     let p2 = e.points[u.at + 1]
     let q1 = e.points[v.at]
     let q2 = e.points[v.at + 1]
-    let c = contacts(p1, p2, q1, q2)?
-    if c.count == 0 { return true }
-    let turned = contacts(q1, q2, p1, p2)?
-    if turned.count != c.count || (c.count == 1 && !same(c.points[0], turned.points[0])) { return false }
-    for i in 0..c.count {
-        if !in_box(p1, p2, c.points[i]) || !in_box(q1, q2, c.points[i]) { return false }
-    }
-    if c.is_proper {
-        sections.push(section_at(e, u, c.points[0]))
-        sections.push(section_at(e, v, c.points[0]))
-    }
-    true
+    if !(meeting_kind(p1, p2, q1, q2)? is .Proper { .. }) { return }
+    let at = crossing_spot(p1, p2, q1, q2)
+    sections.push(section_at_crossing(e, u, at, q1, q2))
+    sections.push(section_at_crossing(e, v, at, p1, p2))
 }
 
 /// Adds the sections where two edges of one geometry touch at `p`: `p` is a vertex of one of them and it is on the other one.
@@ -493,6 +570,13 @@ priv fn add_self_touches(mut group: Vec<Section>, g: Geom, x: Index, box: Rect, 
     }
 }
 
+/// The order of the points of two pairs. Most of them differ enough in x.
+priv fn compare_pairs(found: [Section], a: Pair, b: Pair) -> i64 {
+    let gap = a.at.x - b.at.x
+    if gap.abs() > a.error + b.error { return if gap < 0.0 { -1 } else { 1 } }
+    compare_spots(spot_of(found[a.first]), spot_of(found[b.first]))
+}
+
 /// The cells from all nodes. `has_self_touches`: the edges of one geometry that meet at a node of both geometries are still to
 /// be found.
 priv fn raise_nodes(mut p: Progress, found: Vec<Section>, s: Engine, has_self_touches: bool)
@@ -500,22 +584,36 @@ fails { NonFinite, RelateError } {
     let is_finite = s.a.is_finite
     // Each contact has added two sections with the same point.
     let pairs: Vec<Pair> = Vec.with_capacity(found.len() / 2)
-    for i in 0..found.len() / 2 { pairs.push(Pair { at: found[2 * i].at, first: 2 * i }) }
-    pairs.sort_by { a, b => compare_points(a.at, b.at) }
+    for i in 0..found.len() / 2 {
+        let error = if found[2 * i].crossing is .Some(c) { c.error.x } else { 0.0 }
+        pairs.push(Pair { at: found[2 * i].at, error, first: 2 * i })
+    }
+    if is_finite {
+        pairs.sort_by { a, b => compare_pairs(found, a, b).cmp(0) }
+    } else {
+        pairs.sort_by { a, b => compare_points(a.at, b.at) }
+    }
     let group: Vec<Section> = []
     let i: u64 = 0
     while i < pairs.len() && p.known is .None {
-        let q = pairs[i].at
+        let from = i
         group.clear()
-        if has_self_touches {
-            add_self_touches(mut group, s.ga, s.xa, s.box, q)?
-            add_self_touches(mut group, s.gb, s.xb, s.box, q)?
-        }
-        while i < pairs.len() && compare_points(pairs[i].at, q) == .Equal {
+        // If a vertex is at a crossing, one of the pairs is that of the vertex.
+        let vertex: Option<Point> = .None
+        while i < pairs.len() && (if is_finite {
+            compare_pairs(found, pairs[i], pairs[from]) == 0
+        } else {
+            compare_points(pairs[i].at, pairs[from].at) == .Equal
+        }) {
             let first = pairs[i].first
+            if found[first].crossing is .None { vertex = .Some(pairs[i].at) }
             group.push(found[first].clone())
             group.push(found[first + 1].clone())
             i += 1
+        }
+        if has_self_touches && vertex is .Some(q) {
+            add_self_touches(mut group, s.ga, s.xa, s.box, q)?
+            add_self_touches(mut group, s.gb, s.xb, s.box, q)?
         }
         // With a NaN, the node can still give an error.
         if is_finite && group.len() == 2 && is_full(p) && !share_direction(group[0], group[1])? { continue }
@@ -528,13 +626,12 @@ fails { NonFinite, RelateError } {
     }
 }
 
-/// Finds the nodes where edges meet, then the cells around them. False if the result can depend on the order of the edges: then
-/// start again with `is_in_order`.
-priv fn edges_on_edges(mut p: Progress, ga: Geom, a: Side, gb: Geom, b: Side, is_in_order: bool) -> bool
+/// Finds the nodes where edges meet, then the cells around them.
+priv fn edges_on_edges(mut p: Progress, ga: Geom, a: Side, gb: Geom, b: Side)
 fails { NonFinite, RelateError } {
     let ra = ga.elems[0].envelope
     let rb = gb.elems[0].envelope
-    if !rects_meet(ra, rb) { return true }
+    if !rects_meet(ra, rb) { return }
     let box = Rect {
         x0: if ra.x0 > rb.x0 { ra.x0 } else { rb.x0 },
         y0: if ra.y0 > rb.y0 { ra.y0 } else { rb.y0 },
@@ -545,12 +642,9 @@ fails { NonFinite, RelateError } {
     let is_noded = needs_self_noding(p) && (needs_noding(ga, a) || needs_noding(gb, b))
     if a.index is .Some(xa) { return meet_by_tree(mut p, ga, a, xa, gb, b, move xb, box, is_noded)? }
     let xa = index_of_edges(edges_of(ga, 0, box)?)
-    if is_noded && is_in_order {
-        meet_in_order(mut p, Engine { ga, gb, a, b, xa, xb, box })?
-        return true
-    }
-    if xa.edges.chains.is_empty() || xb.edges.chains.is_empty() { return true }
-    xa.tree = chain_tree(xa.edges, is_in_order)
+    if is_noded && !a.is_finite { return meet_in_order(mut p, Engine { ga, gb, a, b, xa, xb, box })? }
+    if xa.edges.chains.is_empty() || xb.edges.chains.is_empty() { return }
+    xa.tree = chain_tree(xa.edges, !a.is_finite)
     if is_noded { xa.vertices = vertex_table(xa.edges) }
     meet_by_tree(mut p, ga, a, xa, gb, b, move xb, box, is_noded)?
 }
@@ -586,24 +680,24 @@ priv fn meet_by_tree(
     move xb: Index,
     box: Rect,
     is_noded: bool,
-) -> bool fails { NonFinite, RelateError } {
+) fails { NonFinite, RelateError } {
     let nb = xb.edges.chains.len()
-    if xa.tree.nodes.is_empty() || nb == 0 { return true }
+    if xa.tree.nodes.is_empty() || nb == 0 { return }
     let found: Vec<Section> = []
     let s = Engine { ga, gb, a, b, xa, xb, box }
     for i in 0..nb {
         let u = ChainOf { is_a: false, index: i }
         let _ = query_chains(mut p, mut found, s, xa.tree, u, 0, xa.tree.nodes.len() - 1)?
-        if p.known.is_some() && a.is_finite { return true }
+        if p.known.is_some() && a.is_finite { return }
     }
-    if p.known.is_some() { return true }
+    if p.known.is_some() { return }
     if is_noded {
         xb.tree = chain_tree(xb.edges, false)
-        if !self_crossings(mut found, ga, xa, box)? || !self_crossings(mut found, gb, xb, box)? { return false }
+        self_crossings(mut found, ga, xa, box)?
+        self_crossings(mut found, gb, xb, box)?
         if !found.is_empty() { xb.vertices = vertex_table(xb.edges) }
     }
     raise_nodes(mut p, found, Engine { ga, gb, a, b, xa, xb, box }, is_noded)?
-    true
 }
 
 /// The answer that follows from the operation, the envelopes and the dimensions, without a matrix.
@@ -643,44 +737,43 @@ priv fn answer_from_envelopes(p: Progress, a: Geom, b: Geom) -> Option<bool> {
     if is_possible { .None } else { .Some(false) }
 }
 
-/// Runs the steps until the answer is known or nothing is left to do. `.None`: start again with `is_in_order`, to take the
-/// edges in the order of GEOS.
-priv fn run(mut p: Progress, a: Geom, b: Geom, is_in_order: bool) -> Option<bool> fails { NonFinite, RelateError } {
-    if answer_from_envelopes(p, a, b) is .Some(known) { return .Some(known) }
+/// Runs the steps until the answer is known or nothing is left to do.
+priv fn run(mut p: Progress, a: Geom, b: Geom) -> bool fails { NonFinite, RelateError } {
+    if answer_from_envelopes(p, a, b) is .Some(known) { return known }
     if p.op == .Intersects {
-        if is_rectangle(a) { return .Some(rectangle_meets(a, b, .None)?) }
-        if is_rectangle(b) { return .Some(rectangle_meets(b, a, .None)?) }
+        if is_rectangle(a) { return rectangle_meets(a, b, .None)? }
+        if is_rectangle(b) { return rectangle_meets(b, a, .None)? }
     }
     let is_finite = a.is_finite && b.is_finite
     if is_finite && a.elems[0].kind == .Polygon && !a.elems[0].is_empty && is_one_point(b) && follows_from_point(p) {
-        return .Some(answer_from_point(p, locate_in_polygon(a, .None, 0, point_at(b, 0))?))
+        return answer_from_point(p, locate_in_polygon(a, .None, 0, point_at(b, 0))?)
     }
     let sa = side_of(a, is_finite)
     let sb = side_of(b, is_finite)
     p.dim_a = sa.real_dim
     p.dim_b = sb.real_dim
-    if answer_from_shape(p, a, b) is .Some(known) { return .Some(known) }
+    if answer_from_shape(p, a, b) is .Some(known) { return known }
     let are_points = sa.real_dim == 0 && sb.real_dim == 0
     if are_points || sa.has_points { sa.points = points_of(a, is_finite, are_points) }
     if are_points || sb.has_points { sb.points = points_of(b, is_finite, are_points) }
-    finish(mut p, a, sa, b, sb, is_in_order)?
+    finish(mut p, a, sa, b, sb)?
 }
 
 /// The same with a prepared A. All coordinates are moderate.
-priv fn run_prepared(mut p: Progress, a: Prepared, b: Geom) -> Option<bool> fails { NonFinite, RelateError } {
-    if answer_from_envelopes(p, a.geom, b) is .Some(known) { return .Some(known) }
+priv fn run_prepared(mut p: Progress, a: Prepared, b: Geom) -> bool fails { NonFinite, RelateError } {
+    if answer_from_envelopes(p, a.geom, b) is .Some(known) { return known }
     if p.op == .Intersects {
-        if is_rectangle(a.geom) { return .Some(rectangle_meets(a.geom, b, .None)?) }
-        if is_rectangle(b) { return .Some(rectangle_meets(b, a.geom, a.side.index)?) }
+        if is_rectangle(a.geom) { return rectangle_meets(a.geom, b, .None)? }
+        if is_rectangle(b) { return rectangle_meets(b, a.geom, a.side.index)? }
     }
-    if point_in_prepared(p, a, b)? is .Some(known) { return .Some(known) }
+    if point_in_prepared(p, a, b)? is .Some(known) { return known }
     let sb = side_of(b, true)
     p.dim_a = a.side.real_dim
     p.dim_b = sb.real_dim
-    if answer_from_shape(p, a.geom, b) is .Some(known) { return .Some(known) }
+    if answer_from_shape(p, a.geom, b) is .Some(known) { return known }
     let are_points = a.side.real_dim == 0 && sb.real_dim == 0
     if are_points || sb.has_points { sb.points = points_of(b, true, are_points) }
-    finish(mut p, a.geom, a.side, b, sb, false)?
+    finish(mut p, a.geom, a.side, b, sb)?
 }
 
 /// One point against a polygon or a multipolygon needs no matrix.
@@ -706,7 +799,7 @@ priv fn answer_from_point(p: Progress, l: Location) -> bool {
     }
 }
 
-priv fn finish(mut p: Progress, ga: Geom, a: Side, gb: Geom, b: Side, is_in_order: bool) -> Option<bool>
+priv fn finish(mut p: Progress, ga: Geom, a: Side, gb: Geom, b: Side) -> bool
 fails { NonFinite, RelateError } {
     raise_dimensions(mut p, a, b)?
     if a.real_dim == 0 && b.real_dim == 0 {
@@ -715,20 +808,27 @@ fails { NonFinite, RelateError } {
         vertices_on_other(mut p, false, gb, b, ga, a)?
         if p.known is .None { vertices_on_other(mut p, true, ga, a, gb, b)? }
         let have_edges = (a.has_lines || a.has_areas) && (b.has_lines || b.has_areas)
-        if p.known is .None && have_edges && !edges_on_edges(mut p, ga, a, gb, b, is_in_order)? { return .None }
+        if p.known is .None && have_edges { edges_on_edges(mut p, ga, a, gb, b)? }
     }
-    if p.known.is_some() { p.known } else { .Some(answer(p)?) }
+    if p.known is .Some(known) { known } else { answer(p)? }
 }
 
 /// Answers `p`, and leaves the matrix in it.
 priv fn solve(mut p: Progress, a: Geom, b: Geom) -> bool fails { RelateError } {
-    let again = p.clone()
-    try {
-        if run(mut p, a, b, !(a.is_moderate && b.is_moderate))? is .Some(known) { return known }
-        std.mem.swap(mut p, mut again)
-        let .Some(known) = run(mut p, a, b, true)? else { fail RelateError.Degenerate }
-        known
-    } catch {
+    if (a.is_moderate && b.is_moderate) || !a.is_finite || !b.is_finite { return solve_as_is(mut p, a, b)? }
+    // Extreme coordinates need the slow exact arithmetic. A power of 2 can move them to the usual range without rounding.
+    let lo: i64 = 2000
+    let hi: i64 = -2000
+    widen_powers(a, mut lo, mut hi)
+    widen_powers(b, mut lo, mut hi)
+    // The largest number becomes about 2^150. The smallest one must stay a normal number.
+    let k = 150 - hi
+    if lo + k < -1021 { return solve_as_is(mut p, a, b)? }
+    solve_as_is(mut p, times_power_of_2(a, k), times_power_of_2(b, k))?
+}
+
+priv fn solve_as_is(mut p: Progress, a: Geom, b: Geom) -> bool fails { RelateError } {
+    try { run(mut p, a, b)? } catch {
         NonFinite {} => fail RelateError.NonFinite,
         _ => ?,
     }
@@ -736,14 +836,10 @@ priv fn solve(mut p: Progress, a: Geom, b: Geom) -> bool fails { RelateError } {
 
 priv fn solve_prepared(mut p: Progress, a: Prepared, b: Geom) -> bool fails { RelateError } {
     if a.side.index is .None || !b.is_moderate { return solve(mut p, a.geom, b)? }
-    let again = p.clone()
-    let known = try { run_prepared(mut p, a, b)? } catch {
+    try { run_prepared(mut p, a, b)? } catch {
         NonFinite {} => fail RelateError.NonFinite,
         _ => ?,
     }
-    if known is .Some(is_true) { return is_true }
-    std.mem.swap(mut p, mut again)
-    solve(mut p, a.geom, b)?
 }
 
 priv fn test_with(op: Predicate, a: Geom, b: Geom) -> bool fails { RelateError } {

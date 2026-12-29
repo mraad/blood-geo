@@ -1,4 +1,4 @@
-# The exact judge, first run
+# The exact judge
 
 `parity/exact.py` finds the DE-9IM from its definition with exact fractions. 2026-12-29, Apple M4 Max.
 
@@ -51,3 +51,22 @@ The same 60,000 pairs, with `geo` 0.2.0 and zenc-geo 0.2.0. Both libraries have 
 
 - `is_valid` agrees with the exact judge for all 42,915 normal pairs, and all 14,065 repairs are exactly valid.
 - `fits` with limits of 1e9 stops 1,253 of the 3,087 wrong pairs with extreme coordinates. The other 1,834 have coordinates near 1e-170, which lie inside any limits.
+
+## geo 0.3.0: exact answers
+
+`geo` now decides by exact signs and keeps the two edges of a crossing. 2026-12-29, Apple M4 Max, `parity/exact.sh` and `parity/repair.sh`. Each pair is judged for 42
+answers, plain and prepared.
+
+| Pairs | Judged | Wrong, 0.2.0 | Wrong, 0.3.0 |
+|---|---|---|---|
+| Seeds 201 to 204, as above | 39,180 | 3,578 | 0 |
+| `parity/exact.sh 40000 78`: random, with many vertices, and the GEOS and JTS test files | 31,059 | not run | 0 |
+| Of these runs: pairs of the GEOS and JTS test files | 4,453 | not run | 0 |
+| `is_valid`, in shapes, same command | 90,029 | not run | 0 |
+
+- 251,000 pairs (200,000 random, 1,000 with many vertices, 50,000 with NaN or infinity) have the same bits in all answers as zenc-geo with the same change.
+- Against GEOS 3.15.1 built with gcc, `parity/relate.sh 20000 5` counts 14,020 different results of 840,000, and 660 of 198,198 in the test files. The judge above decides about these.
+- `parity/repair.sh 60000 9`: 19,786 repaired, 0 mismatches. 612 shapes with extreme coordinates are valid, and GEOS calls them invalid.
+- Time of 52 rows of `bench/`, 0.3.0 divided by 0.2.0: median 0.99, slowest row 1.10 (polygon-polygon relate, 10,000 vertices). All checksums are equal.
+- The slowest pair of the test files (`TestOverlay-shapely-829:1`, 84 calls): 19 s before, 21 s now. The judge agrees with its answers.
+- Not run: Linux and Windows.

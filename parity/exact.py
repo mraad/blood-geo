@@ -4,6 +4,7 @@
     exact.py test                                hand-made cases, and a planted error
     exact.py judge CASES PROGRAM...              answers of each `PROGRAM run` against the exact ones
     exact.py stated ORACLE < suite.txt           the answers that the GEOS and JTS test files state
+    exact.py judge-valid CASES ANSWERS           the answers of `PROGRAM valid` against the exact ones
     exact.py valid CASES > ANSWERS               validity, for `oracle compare-valid ANSWERS < CASES`
 
 Every finite double is a fraction, so nothing here rounds or overflows. All edges of both shapes are cut at all points
@@ -318,7 +319,9 @@ def decode(case):
 
     def geometry():
         kind, n = word(), word()
-        return kind, [ring() if kind <= POLYGON else geometry() for _ in range(n)]
+        members = [ring() if kind <= POLYGON else geometry() for _ in range(n)]
+        # An empty point or line can also be written without a ring.
+        return kind, members or ([[]] if kind <= LINEARRING else [])
     return geometry(), geometry()
 
 
@@ -459,6 +462,21 @@ def valid(path):
             sys.stdout.buffer.write(struct.pack("<I", 2 if result in ("too large", "not finite") else result != "invalid"))
 
 
+def judge_valid(path, answers):
+    """A shape that isn't finite or has too many edges is left out."""
+    shapes = [g for case in read_cases(open(path, "rb").read()) for g in decode(case)]
+    got = memoryview(open(answers, "rb").read()).cast("I")
+    if len(got) != len(shapes):
+        sys.exit("another number of answers")
+    count = wrong = 0
+    for g, have in zip(shapes, got):
+        result = exact(g, (POINT, [[]]))
+        if result not in ("too large", "not finite"):
+            count += 1
+            wrong += have != (result != "invalid")
+    print(f"validity {count} shapes, {wrong} wrong")
+
+
 SQUARE = "POLYGON((0 0,4 0,4 4,0 4,0 0))"
 TESTS = [
     ("POINT(1 1)", "POINT(1 1)", "0FFFFFFF2"),
@@ -536,6 +554,8 @@ if __name__ == "__main__":
             judge(path, [program, *more])
         case ["stated", oracle]:
             stated(oracle)
+        case ["judge-valid", path, answers]:
+            judge_valid(path, answers)
         case ["valid", path]:
             valid(path)
         case _:

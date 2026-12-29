@@ -37,13 +37,13 @@ input[type=range]{width:100%;height:44px;accent-color:var(--accent)}
 </style></head><body>
 <header class="band field"><div class="in two">
 <div><h1>Is the duck in the park?</h1>
-<p>Blood Geo answers questions about shapes. Do two shapes touch? Is one shape in the other? The library is written in Blood, a new programming language. It gives the same answers as GEOS, the standard C++ library.</p>
+<p>Blood Geo answers questions about shapes. Do two shapes touch? Is one shape in the other? The library is written in Blood, a new programming language. For correct shapes, it gives the exact answer. GEOS, the standard C++ library, rounds and is sometimes wrong.</p>
 <div class="pick" id="pick" role="group" aria-label="Select a shape"></div>
 <table class="mx" aria-label="Matrix of the park and the shape"><tbody id="mx"></tbody></table>
 <p class="say" id="say" aria-live="polite"></p><p class="small" id="call" style="opacity:.85"></p></div>
 <svg class="map" viewBox="-3 -1.4 18 13" role="img" aria-label="A square park with a square lake in the middle"><g id="map"></g></svg>
 </div></header>
-<nav aria-label="Sections"><a href="#matrix">Matrix</a><a href="#method">Method</a><a href="#same">Same answers</a><a href="#speed">Performance</a><a href="#use">Use</a><a href="#limits">Limits</a></nav>
+<nav aria-label="Sections"><a href="#matrix">Matrix</a><a href="#method">Method</a><a href="#same">Exact answers</a><a href="#speed">Performance</a><a href="#use">Use</a><a href="#limits">Limits</a></nav>
 
 <section class="band" id="matrix"><div class="in two"><div><h2>The matrix has nine cells</h2>
 <p>Each shape has three parts: the interior, the boundary and the exterior. The matrix compares each part of the park with each part of the other shape.</p>
@@ -62,12 +62,12 @@ input[type=range]{width:100%;height:44px;accent-color:var(--accent)}
 <p id="rayt" style="font-weight:600;margin:0" aria-live="polite"></p>
 <p class="small dim">If you ask many questions about one shape, prepare the shape. The library then sorts its edges by height. A ray examines only the edges at its height. This picture is an illustration with 48 edges.</p></div></div></div></section>
 
-<section class="band" id="same"><div class="in"><h2>GEOS is the judge, and there are 0 differences</h2>
-<p>A test asks 42 questions about each pair of shapes. It asks each question two times: with a plain shape and with a prepared shape. Then it compares the answers with GEOS 3.15.1. The last test runs used the current version of the library on four systems.</p>
-<div class="scroll"><table class="d"><thead><tr><th>System</th><th>Random pairs</th><th>Pairs from GEOS and JTS tests</th><th>Differences</th></tr></thead><tbody>
-<tr><td>Apple M4 Max, macOS</td><td>310,000</td><td>4,719</td><td>0</td></tr><tr><td>Intel Xeon E5-1620 v3, Linux</td><td>155,000</td><td>4,719</td><td>0</td></tr><tr><td>NVIDIA GB10 (ARM), Linux</td><td>310,000</td><td>4,719</td><td>0</td></tr><tr><td>Intel Xeon W-2133, Windows</td><td>123,000</td><td>–</td><td>0</td></tr></tbody></table></div>
-<p class="small dim" style="margin-top:12px">Some random pairs contain values that are not finite. GEOS stops with a crash for a few pairs with an empty line. There, Blood Geo gives an error, and the test does not count a difference. GEOS also has some known wrong answers. Blood Geo copies them.</p>
-<p>On Windows, the answers are compared with the answers of the Mac, which agree with GEOS.</p><p>The basic arithmetic has a second test. On the Mac and on Linux it compares 10,000,000 cases bit by bit, and finds 0 differences.</p></div></section>
+<section class="band" id="same"><div class="in"><h2>Exact arithmetic is the judge, and there are 0 wrong answers</h2>
+<p>A second program finds the matrix from its definition. It uses exact fractions and does not round. A test asks 42 questions about each pair of shapes. It asks each question two times: with a plain shape and with a prepared shape. Then it compares the answers with the exact ones.</p>
+<div class="scroll"><table class="d"><thead><tr><th>Pairs of correct shapes</th><th>Number</th><th>Blood Geo 0.3.0 is wrong</th><th>GEOS 3.15.1 is wrong</th></tr></thead><tbody>
+<tr><td>Random pairs that almost touch</td><td>39,180</td><td>0</td><td>3,578</td></tr><tr><td>Pairs from GEOS and JTS tests</td><td>4,453</td><td>0</td><td>not counted</td></tr></tbody></table></div>
+<p class="small dim" style="margin-top:12px">Many of the random pairs have extremely large or small coordinates. Thus the numbers do not apply to usual maps. This test ran on an Apple M4 Max.</p>
+<p>A shape that is not correct has no exact answer. Then Blood Geo uses the same method as GEOS.</p></div></section>
 
 <section class="band soft light" id="speed"><div class="in"><h2 id="find"></h2>
 <p>The chart shows the time of Blood divided by the time of a different program. A point to the left of the line shows that Blood is faster.</p>

@@ -40,7 +40,7 @@ let parcel = geo.Builder.finish(move b)?
 ```
 
 Collections nest: call `begin` for a member before the `end` of its container. Invalid geometries, such as a bow tie, are accepted.
-They get the same answers as from GEOS.
+They have no exact answer, and get that of the method of JTS and GEOS.
 
 ## Ask a question
 
@@ -125,7 +125,7 @@ let good = if parcel.is_valid()? { parcel } else { parcel.repair()? }
 | Call | Result |
 |---|---|
 | `g.fits(limits)` | Whether all coordinates are finite and in `limits`. It takes no time |
-| `g.is_valid()` | The answer of `GEOSisValid` |
+| `g.is_valid()` | Whether `g` follows the OGC rules, without rounding |
 | `g.repair()` | A valid geometry. A valid `g` comes back as it is |
 
 `repair` uses the rules of the "structure" method of `GEOSMakeValid`:
@@ -144,7 +144,6 @@ A repair changes the geometry, so it can change answers. Look at what you get be
 | `geo.Error` | The geometry can't be made: bytes are missing, a ring isn't closed, a count is wrong. The cases have comments in `geo/geom.blood` |
 | `RelateError.NonFinite` | The answer needs a point with a NaN or an infinity |
 | `RelateError.BadPattern` | The pattern doesn't have 9 symbols from `TF*012` |
-| `RelateError.EmptyMember` | A case where GEOS 3.15.1 crashes ([known.md](known.md)) |
 | `RelateError.Degenerate` | An edge without a direction, or a node without edges |
 | `RepairError.OutOfRange` | The geometry isn't valid, and a coordinate other than 0 is below 1e-50 or above 1e50 without its sign |
 | `RepairError.Unsettled` | Rounding makes the edges cross again after each cut. It is very rare |
@@ -156,15 +155,16 @@ The method is RelateNG by Martin Davis, as in JTS and GEOS. Each step can decide
 1. **Envelopes.** Boxes that don't meet decide most predicates at once.
 2. **Dimensions.** A line can't contain a polygon.
 3. **Points and vertices.** Points, line ends and one vertex of each ring are located in the other geometry. A ray to the right counts
-   crossings. If the usual arithmetic can't tell the side of an edge, arithmetic with twice the digits does.
+   crossings. If the usual arithmetic can't tell the side of an edge, exact integers do.
 4. **Edges.** Edges are grouped into chains that go in one direction, so the envelope of any part of a chain is that of its two ends. A tree over
    the chains finds the pairs that can meet. A chain is near the next one, so the tree needs no sort, except where GEOS's order
    changes the result (coordinates that are infinite, NaN or extreme). Two edges with boxes that don't meet are left out before the exact test.
+   A crossing keeps its two edges, because its rounded point can be on the wrong side of a third edge.
 5. **Nodes.** Where edges meet, they are sorted by angle, and the areas between them give the last cells of the matrix.
 
 For `relate` of two polygons, most cells are soon at their highest value. A later node then only counts if the two boundaries can share a line there.
 
-There is no graph of the whole geometry, so invalid input is no problem.
+There is no graph of the whole geometry, so invalid input doesn't stop it.
 
 `Geom.prepare` keeps the work for one geometry: its chains and their tree, a table of its vertices, and its polygon edges sorted into
 slabs by height. A ray then looks only at the edges at its height.
@@ -172,16 +172,18 @@ slabs by height. A ray then looks only at the edges at its height.
 `repair` cuts all edges where they meet, and sorts the edges around each point. A walk over the faces between the edges keeps count of how
 often each ring goes around a face. That count tells which faces are in the area, and their edges make the new rings.
 
-### Why the answers equal those of GEOS
+### Why the answers are exact
 
-- The formulas and their order are those of GEOS, and Blood never fuses a multiplication with an addition.
-- Where GEOS sorts equal items, the result can depend on the sort. `geo/gnu_sort.blood` has the steps of the C++ library of gcc.
-- Wrong answers of GEOS are copied too ([known.md](known.md)).
+- Each decision is the sign of a small calculation. The usual arithmetic decides if the result is larger than a bound for its error. If not, integers without
+  a limit give the sign (`geo/exact.blood`).
+- Shapes with very large or very small coordinates are first multiplied by a power of 2, which changes no digit.
+- `parity/exact.py` finds the matrix in another way: from its definition, with exact fractions. `parity/exact.sh` compares the 42 answers for each pair, plain
+  and prepared, and also `is_valid`.
 
-`parity/relate.sh` tests this. For each pair it compares 42 answers, plain and prepared, with GEOS.
+This holds for valid shapes with finite coordinates. [known.md](known.md) has the cases where GEOS is wrong.
 
-`is_valid` has the same promise, and `parity/repair.sh` tests it. A repair doesn't have the points of GEOS in the same order. The test asks for
-a result that is valid for GEOS and covers the same area, within 1e-11 of the largest coordinate. [known.md](known.md#repair) has the differences.
+A repair has to make new points, so it rounds them. `parity/repair.sh` asks for a result that is valid for GEOS and covers the same area, within 1e-11 of the
+largest coordinate. [known.md](known.md#repair) has the differences.
 
 ## Limits
 
