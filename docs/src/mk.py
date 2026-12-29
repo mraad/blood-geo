@@ -1,11 +1,11 @@
-# Fills docs/index.html and docs/benchmarks.md from results/phase6-*.csv and the texts in this folder.
+# Fills docs/index.html and docs/benchmarks.md from results/geo-0.1.1-*.csv and the texts in this folder.
 # Usage, from the root of the project: python3 docs/src/mk.py
 import csv,json,os
 M=[('Apple M4 Max','mac'),('Intel Xeon E5-1620 v3','xeon-e5'),('NVIDIA GB10','gb10'),('Intel Xeon W-2133, Windows','xeon-w')]
 data={};out=[];join={}
 for name,f in M:
     low={};order=[]
-    for r in csv.reader(open(f'results/phase6-{f}.csv')):
+    for r in csv.reader(open(f'results/geo-0.1.1-{f}.csv')):
         if r[1].startswith(('join','build points','one zone')):
             join.setdefault(r[1],{}); join[r[1]][name]=min(join[r[1]].get(name,9e9),float(r[6])); continue
         k=(int(r[3]),r[1],r[2])
@@ -45,9 +45,11 @@ def raw(p,f):
     return low,all_
 had=[(m,f) for m,f in M if os.path.exists(f'results/phase5-{f}.csv')]
 N=['| Vertices | '+' | '.join(m for m,_ in had)+' |','|---:|'+'---:|'*len(had)]
-new={m:raw('phase6',f) for m,f in M}; old={m:raw('phase5',f)[0] for m,f in had}
-for v in(10,100,1000,10000,None): N.append(f"| {f'{v:,}' if v else 'All'} | "+' | '.join('%.2f'%gm([new[m][0][k]/old[m][k] for k in old[m] if k[3]=='blood' and v in(None,k[0])]) for m in old)+' |')
+new={m:raw('geo-0.1.1',f) for m,f in M}; mid={m:raw('phase6',f)[0] for m,f in M}; old={m:raw('phase5',f)[0] for m,f in had}
+for v in(10,100,1000,10000,None): N.append(f"| {f'{v:,}' if v else 'All'} | "+' | '.join('%.2f'%gm([mid[m][k]/old[m][k] for k in old[m] if k[3]=='blood' and v in(None,k[0])]) for m in old)+' |')
+L=['| Vertices | '+' | '.join(names)+' |','|---:|'+'---:|'*4]
+for v in(10,100,1000,10000,None): L.append(f"| {f'{v:,}' if v else 'All'} | "+' | '.join('%.2f'%gm([new[m][0][k]/mid[m][k] for k in mid[m] if k[3]=='blood' and v in(None,k[0])]) for m in names)+' |')
 P=['| | Blood | Zen C | GEOS | Rust `geo` |','|---|---:|---:|---:|---:|']
 for m in names: P.append(f'| {m} | '+' | '.join((lambda x:f'{max(x):.1f} %' if x else '')([100*(max(a)/min(a)-1) for k,a in new[m][1].items() if k[3]==i]) for i in('blood','zenc','geos','geo'))+' |')
-b=b.replace('@@MAIN@@','\n'.join(G)).replace('@@GAIN@@','\n'.join(N)).replace('@@SPREAD@@','\n'.join(P))
+b=b.replace('@@MAIN@@','\n'.join(G)).replace('@@GAIN@@','\n'.join(N)).replace('@@GAIN011@@','\n'.join(L)).replace('@@SPREAD@@','\n'.join(P))
 open('docs/benchmarks.md','w').write(b.replace('@@JOIN@@','\n'.join(J)).replace('@@THREADS@@','\n'.join(rows)).replace('@@TABLES@@','\n'.join(out).rstrip()))

@@ -1,0 +1,370 @@
+blood,polygon-polygon,intersects,10,24000,5.410258,5.363714,16000
+blood,polygon-polygon,contains,10,24000,5.033487,5.028046,8000
+blood,polygon-polygon,touches,10,24000,5.825814,5.803893,0
+blood,polygon-polygon,relate,10,24000,17.477218,17.447346,3987400000
+blood,line-polygon,intersects,10,24000,2.631848,2.575704,13334
+blood,line-polygon,crosses,10,24000,10.627298,10.623155,5334
+blood,line-polygon,relate,10,24000,16.257623,16.216022,1980963648
+blood,polygon-points,contains,10,4000,0.107937,0.102577,1784
+blood,polygon-points prepared,contains,10,4000,0.121841,0.11077,1784
+blood,polygon-small,intersects,10,4000,0.609685,0.608534,1931
+blood,polygon-small prepared,intersects,10,4000,0.55023,0.549749,1931
+blood,polygon-small prepared,contains,10,4000,0.801208,0.796616,1539
+blood,polygon-small prepared,relate,10,4000,1.428509,1.415965,493642040
+zenc,polygon-polygon,intersects,10,24000,4.1622,4.1524,16000
+zenc,polygon-polygon,contains,10,24000,4.1001,4.0477,8000
+zenc,polygon-polygon,touches,10,24000,4.5616,4.5316,0
+zenc,polygon-polygon,relate,10,24000,13.4511,13.4503,3987400000
+zenc,line-polygon,intersects,10,24000,2.2794,2.2233,13334
+zenc,line-polygon,crosses,10,24000,10.9548,10.9310,5334
+zenc,line-polygon,relate,10,24000,15.3181,15.3108,1980963648
+zenc,polygon-points,contains,10,4000,0.1637,0.1591,1784
+zenc,polygon-points prepared,contains,10,4000,0.0999,0.0951,1784
+zenc,polygon-small,intersects,10,4000,0.4118,0.3973,1931
+zenc,polygon-small prepared,intersects,10,4000,0.4004,0.3985,1931
+zenc,polygon-small prepared,contains,10,4000,0.5709,0.5628,1539
+zenc,polygon-small prepared,relate,10,4000,0.9872,0.9810,493642040
+geos,polygon-polygon,intersects,10,24000,13.7454,13.7273,16000
+geos,polygon-polygon,contains,10,24000,9.1241,9.1157,8000
+geos,polygon-polygon,touches,10,24000,14.9967,14.9497,0
+geos,polygon-polygon,relate,10,24000,37.2315,37.2167,3987400000
+geos,line-polygon,intersects,10,24000,6.3578,6.2940,13334
+geos,line-polygon,crosses,10,24000,20.7803,20.7431,5334
+geos,line-polygon,relate,10,24000,32.7070,32.6801,1980963648
+geos,polygon-points,contains,10,4000,0.6819,0.6782,1784
+geos,polygon-points prepared,contains,10,4000,0.1138,0.1122,1784
+geos,polygon-small,intersects,10,4000,1.4408,1.4384,1931
+geos,polygon-small prepared,intersects,10,4000,0.5403,0.5345,1931
+geos,polygon-small prepared,contains,10,4000,0.6314,0.6243,1539
+geos,polygon-small prepared,relate,10,4000,2.6352,2.6302,493642040
+blood,polygon-polygon,intersects,100,2400,1.936002,1.893345,1620
+blood,polygon-polygon,contains,100,2400,1.080298,1.067242,800
+blood,polygon-polygon,touches,100,2400,1.889649,1.871394,0
+blood,polygon-polygon,relate,100,2400,7.557414,7.532502,403373600
+blood,line-polygon,intersects,100,2400,1.044713,1.026106,1523
+blood,line-polygon,crosses,100,2400,4.466473,4.465018,723
+blood,line-polygon,relate,100,2400,8.471471,8.45691,226041120
+blood,polygon-points,contains,100,4000,0.303875,0.299699,1983
+blood,polygon-points prepared,contains,100,4000,0.21621,0.207106,1983
+blood,polygon-small,intersects,100,4000,1.446157,1.436861,2512
+blood,polygon-small prepared,intersects,100,4000,0.939257,0.929769,2512
+blood,polygon-small prepared,contains,100,4000,1.311421,1.297484,1460
+blood,polygon-small prepared,relate,100,4000,2.462919,2.450503,628434560
+zenc,polygon-polygon,intersects,100,2400,3.3498,3.2823,1620
+zenc,polygon-polygon,contains,100,2400,1.7689,1.7588,800
+zenc,polygon-polygon,touches,100,2400,3.3125,3.3003,0
+zenc,polygon-polygon,relate,100,2400,10.6349,10.6342,403373600
+zenc,line-polygon,intersects,100,2400,1.5311,1.5236,1523
+zenc,line-polygon,crosses,100,2400,6.9918,6.9692,723
+zenc,line-polygon,relate,100,2400,12.0944,12.0913,226041120
+zenc,polygon-points,contains,100,4000,0.5043,0.5010,1983
+zenc,polygon-points prepared,contains,100,4000,0.1755,0.1658,1983
+zenc,polygon-small,intersects,100,4000,1.6275,1.6208,2512
+zenc,polygon-small prepared,intersects,100,4000,0.7191,0.7118,2512
+zenc,polygon-small prepared,contains,100,4000,1.0606,1.0524,1460
+zenc,polygon-small prepared,relate,100,4000,2.0148,2.0100,628434560
+geos,polygon-polygon,intersects,100,2400,7.0417,7.0088,1620
+geos,polygon-polygon,contains,100,2400,3.8133,3.7854,800
+geos,polygon-polygon,touches,100,2400,7.1181,7.0802,0
+geos,polygon-polygon,relate,100,2400,23.2933,23.2700,403373600
+geos,line-polygon,intersects,100,2400,3.0750,3.0729,1523
+geos,line-polygon,crosses,100,2400,16.2483,16.2481,723
+geos,line-polygon,relate,100,2400,24.2496,24.2324,226041120
+geos,polygon-points,contains,100,4000,1.4196,1.4180,1983
+geos,polygon-points prepared,contains,100,4000,0.2798,0.2724,1983
+geos,polygon-small,intersects,100,4000,4.3154,4.3107,2512
+geos,polygon-small prepared,intersects,100,4000,1.2590,1.2571,2512
+geos,polygon-small prepared,contains,100,4000,1.3756,1.3722,1460
+geos,polygon-small prepared,relate,100,4000,4.6889,4.6856,628434560
+blood,polygon-polygon,intersects,1000,240,1.472477,1.454558,174
+blood,polygon-polygon,contains,1000,240,0.977113,0.970809,80
+blood,polygon-polygon,touches,1000,240,1.454045,1.448365,0
+blood,polygon-polygon,relate,1000,240,33.229892,33.219108,43117520
+blood,line-polygon,intersects,1000,240,0.724663,0.71423,160
+blood,line-polygon,crosses,1000,240,8.987555,8.979891,80
+blood,line-polygon,relate,1000,240,26.562086,26.535926,23739216
+blood,polygon-points,contains,1000,4000,1.467406,1.460525,2025
+blood,polygon-points prepared,contains,1000,4000,0.841128,0.833672,2025
+blood,polygon-small,intersects,1000,4000,8.204172,8.192156,3087
+blood,polygon-small prepared,intersects,1000,4000,1.992466,1.981667,3087
+blood,polygon-small prepared,contains,1000,4000,5.608932,5.605172,1047
+blood,polygon-small prepared,relate,1000,4000,11.223576,11.220536,762625240
+zenc,polygon-polygon,intersects,1000,240,3.0654,3.0259,174
+zenc,polygon-polygon,contains,1000,240,1.6599,1.6541,80
+zenc,polygon-polygon,touches,1000,240,2.9994,2.9958,0
+zenc,polygon-polygon,relate,1000,240,39.9231,39.9228,43117520
+zenc,line-polygon,intersects,1000,240,1.6134,1.6045,160
+zenc,line-polygon,crosses,1000,240,15.7131,15.7017,80
+zenc,line-polygon,relate,1000,240,34.3284,34.3055,23739216
+zenc,polygon-points,contains,1000,4000,3.9377,3.9327,2025
+zenc,polygon-points prepared,contains,1000,4000,0.9894,0.9794,2025
+zenc,polygon-small,intersects,1000,4000,13.8178,13.7978,3087
+zenc,polygon-small prepared,intersects,1000,4000,1.8940,1.8909,3087
+zenc,polygon-small prepared,contains,1000,4000,5.2625,5.2456,1047
+zenc,polygon-small prepared,relate,1000,4000,10.7903,10.7884,762625240
+geos,polygon-polygon,intersects,1000,240,5.8437,5.6988,174
+geos,polygon-polygon,contains,1000,240,3.5759,3.5558,80
+geos,polygon-polygon,touches,1000,240,5.8213,5.7696,0
+geos,polygon-polygon,relate,1000,240,100.7091,100.6996,43117520
+geos,line-polygon,intersects,1000,240,2.4624,2.4514,160
+geos,line-polygon,crosses,1000,240,27.1922,27.1845,80
+geos,line-polygon,relate,1000,240,61.8019,61.7924,23739216
+geos,polygon-points,contains,1000,4000,7.4827,7.4767,2025
+geos,polygon-points prepared,contains,1000,4000,2.0724,2.0492,2025
+geos,polygon-small,intersects,1000,4000,23.2834,23.2247,3087
+geos,polygon-small prepared,intersects,1000,4000,4.7924,4.7851,3087
+geos,polygon-small prepared,contains,1000,4000,7.9624,7.9453,1047
+geos,polygon-small prepared,relate,1000,4000,23.9008,23.8738,762625240
+blood,polygon-polygon,intersects,10000,24,1.73376,1.729856,24
+blood,polygon-polygon,contains,10000,24,1.026809,1.02281,8
+blood,polygon-polygon,touches,10000,24,1.700384,1.689856,0
+blood,polygon-polygon,relate,10000,24,383.08655,382.740933,5840840
+blood,line-polygon,intersects,10000,24,0.416052,0.401604,16
+blood,line-polygon,crosses,10000,24,38.89132,38.858887,8
+blood,line-polygon,relate,10000,24,220.505718,220.39122,2375048
+blood,polygon-points,contains,10000,4000,12.76063,12.756165,2016
+blood,polygon-points prepared,contains,10000,4000,6.9176,6.90936,2016
+blood,polygon-small,intersects,10000,4000,71.71247,71.674838,3286
+blood,polygon-small prepared,intersects,10000,4000,9.972396,9.949852,3286
+blood,polygon-small prepared,contains,10000,4000,44.224361,44.1322,1009
+blood,polygon-small prepared,relate,10000,4000,90.797926,90.713078,808819240
+zenc,polygon-polygon,intersects,10000,24,4.2104,4.1704,24
+zenc,polygon-polygon,contains,10000,24,1.6576,1.6554,8
+zenc,polygon-polygon,touches,10000,24,4.1199,4.1181,0
+zenc,polygon-polygon,relate,10000,24,419.4129,418.5890,5840840
+zenc,line-polygon,intersects,10000,24,1.2528,1.2521,16
+zenc,line-polygon,crosses,10000,24,55.5182,55.4980,8
+zenc,line-polygon,relate,10000,24,239.3407,238.9750,2375048
+zenc,polygon-points,contains,10000,4000,38.1155,38.1106,2016
+zenc,polygon-points prepared,contains,10000,4000,8.0945,8.0896,2016
+zenc,polygon-small,intersects,10000,4000,137.4652,137.3894,3286
+zenc,polygon-small prepared,intersects,10000,4000,9.7277,9.7042,3286
+zenc,polygon-small prepared,contains,10000,4000,40.3736,40.3719,1009
+zenc,polygon-small prepared,relate,10000,4000,87.9833,87.9521,808819240
+geos,polygon-polygon,intersects,10000,24,8.4719,8.2688,24
+geos,polygon-polygon,contains,10000,24,4.2108,4.1917,8
+geos,polygon-polygon,touches,10000,24,7.6898,7.6875,0
+geos,polygon-polygon,relate,10000,24,1330.0781,1329.7273,5840840
+geos,line-polygon,intersects,10000,24,1.7919,1.7799,16
+geos,line-polygon,crosses,10000,24,97.2118,96.2910,8
+geos,line-polygon,relate,10000,24,542.2971,540.3593,2375048
+geos,polygon-points,contains,10000,4000,75.3482,75.2036,2016
+geos,polygon-points prepared,contains,10000,4000,23.2519,23.2511,2016
+geos,polygon-small,intersects,10000,4000,204.0529,203.6198,3286
+geos,polygon-small prepared,intersects,10000,4000,40.0991,40.0137,3286
+geos,polygon-small prepared,contains,10000,4000,73.5302,73.4948,1009
+geos,polygon-small prepared,relate,10000,4000,217.0173,216.4973,808819240
+blood,threads-1,intersects,100,100000,78.162763,78.05081,33816655
+blood,threads-1,relate,100,100000,315.193777,315.08549,24987088744
+zenc,threads-1,intersects,100,100000,137.7329,137.4214,33816655
+geos,threads-1,intersects,100,100000,295.5396,295.4799,33816655
+zenc,threads-1,relate,100,100000,439.7573,439.3966,24987088744
+geos,threads-1,relate,100,100000,956.7388,956.2370,24987088744
+blood,threads-4,intersects,100,100000,19.879637,19.490369,33816655
+blood,threads-4,relate,100,100000,81.660839,81.637736,24987088744
+zenc,threads-4,intersects,100,100000,34.4272,34.2031,33816655
+geos,threads-4,intersects,100,100000,75.8310,75.7564,33816655
+zenc,threads-4,relate,100,100000,109.2628,109.1962,24987088744
+geos,threads-4,relate,100,100000,251.0453,250.8652,24987088744
+blood,threads-8,intersects,100,100000,12.26296,10.333534,33816655
+blood,threads-8,relate,100,100000,42.929862,42.63818,24987088744
+zenc,threads-8,intersects,100,100000,28.4211,28.3717,33816655
+geos,threads-8,intersects,100,100000,54.1530,49.8718,33816655
+zenc,threads-8,relate,100,100000,69.5339,69.0824,24987088744
+geos,threads-8,relate,100,100000,142.2193,141.1841,24987088744
+blood,threads-10,intersects,100,100000,10.721506,9.022338,33816655
+blood,threads-10,relate,100,100000,36.264265,35.747061,24987088744
+zenc,threads-10,intersects,100,100000,22.7572,22.6587,33816655
+geos,threads-10,intersects,100,100000,51.4361,51.4017,33816655
+zenc,threads-10,relate,100,100000,63.5710,62.2698,24987088744
+geos,threads-10,relate,100,100000,141.6087,119.2981,24987088744
+blood,polygon-polygon,intersects,10,24000,5.458193,5.430066,16000
+blood,polygon-polygon,contains,10,24000,5.064734,5.041086,8000
+blood,polygon-polygon,touches,10,24000,5.853013,5.836933,0
+blood,polygon-polygon,relate,10,24000,17.597136,17.588815,3987400000
+blood,line-polygon,intersects,10,24000,2.58548,2.582583,13334
+blood,line-polygon,crosses,10,24000,10.665697,10.659969,5334
+blood,line-polygon,relate,10,24000,16.244692,16.212947,1980963648
+blood,polygon-points,contains,10,4000,0.110337,0.104289,1784
+blood,polygon-points prepared,contains,10,4000,0.114401,0.109537,1784
+blood,polygon-small,intersects,10,4000,0.619685,0.611126,1931
+blood,polygon-small prepared,intersects,10,4000,0.555365,0.549669,1931
+blood,polygon-small prepared,contains,10,4000,0.811592,0.802695,1539
+blood,polygon-small prepared,relate,10,4000,1.430781,1.420221,493642040
+zenc,polygon-polygon,intersects,10,24000,4.1357,4.1257,16000
+zenc,polygon-polygon,contains,10,24000,4.0056,4.0002,8000
+zenc,polygon-polygon,touches,10,24000,4.4798,4.4327,0
+zenc,polygon-polygon,relate,10,24000,13.4183,13.3996,3987400000
+zenc,line-polygon,intersects,10,24000,2.2874,2.2711,13334
+zenc,line-polygon,crosses,10,24000,10.9156,10.8924,5334
+zenc,line-polygon,relate,10,24000,15.2675,15.2574,1980963648
+zenc,polygon-points,contains,10,4000,0.1667,0.1618,1784
+zenc,polygon-points prepared,contains,10,4000,0.1000,0.0941,1784
+zenc,polygon-small,intersects,10,4000,0.4025,0.3991,1931
+zenc,polygon-small prepared,intersects,10,4000,0.4033,0.4032,1931
+zenc,polygon-small prepared,contains,10,4000,0.5743,0.5603,1539
+zenc,polygon-small prepared,relate,10,4000,0.9881,0.9801,493642040
+geos,polygon-polygon,intersects,10,24000,13.5361,13.4974,16000
+geos,polygon-polygon,contains,10,24000,9.1304,9.1225,8000
+geos,polygon-polygon,touches,10,24000,14.7502,14.7479,0
+geos,polygon-polygon,relate,10,24000,37.0308,36.9499,3987400000
+geos,line-polygon,intersects,10,24000,6.1017,6.0793,13334
+geos,line-polygon,crosses,10,24000,21.0412,21.0008,5334
+geos,line-polygon,relate,10,24000,33.3304,33.3261,1980963648
+geos,polygon-points,contains,10,4000,0.6855,0.6801,1784
+geos,polygon-points prepared,contains,10,4000,0.1170,0.1124,1784
+geos,polygon-small,intersects,10,4000,1.3924,1.3902,1931
+geos,polygon-small prepared,intersects,10,4000,0.5504,0.5345,1931
+geos,polygon-small prepared,contains,10,4000,0.6368,0.6276,1539
+geos,polygon-small prepared,relate,10,4000,2.6243,2.6181,493642040
+blood,polygon-polygon,intersects,100,2400,1.95901,1.926082,1620
+blood,polygon-polygon,contains,100,2400,1.084954,1.074777,800
+blood,polygon-polygon,touches,100,2400,1.898145,1.878705,0
+blood,polygon-polygon,relate,100,2400,7.567141,7.559476,403373600
+blood,line-polygon,intersects,100,2400,1.042538,1.028697,1523
+blood,line-polygon,crosses,100,2400,4.501353,4.466408,723
+blood,line-polygon,relate,100,2400,8.501518,8.493309,226041120
+blood,polygon-points,contains,100,4000,0.305058,0.300787,1983
+blood,polygon-points prepared,contains,100,4000,0.217938,0.20565,1983
+blood,polygon-small,intersects,100,4000,1.440621,1.434013,2512
+blood,polygon-small prepared,intersects,100,4000,0.937305,0.92876,2512
+blood,polygon-small prepared,contains,100,4000,1.30502,1.293628,1460
+blood,polygon-small prepared,relate,100,4000,2.453782,2.443782,628434560
+zenc,polygon-polygon,intersects,100,2400,3.3348,3.3160,1620
+zenc,polygon-polygon,contains,100,2400,1.7701,1.7651,800
+zenc,polygon-polygon,touches,100,2400,3.2707,3.2578,0
+zenc,polygon-polygon,relate,100,2400,10.6080,10.5810,403373600
+zenc,line-polygon,intersects,100,2400,1.5301,1.5191,1523
+zenc,line-polygon,crosses,100,2400,6.9443,6.9419,723
+zenc,line-polygon,relate,100,2400,12.1166,12.0869,226041120
+zenc,polygon-points,contains,100,4000,0.5037,0.5000,1983
+zenc,polygon-points prepared,contains,100,4000,0.1772,0.1683,1983
+zenc,polygon-small,intersects,100,4000,1.6168,1.6104,2512
+zenc,polygon-small prepared,intersects,100,4000,0.7155,0.7095,2512
+zenc,polygon-small prepared,contains,100,4000,1.0579,1.0493,1460
+zenc,polygon-small prepared,relate,100,4000,2.0100,2.0006,628434560
+geos,polygon-polygon,intersects,100,2400,7.0626,7.0607,1620
+geos,polygon-polygon,contains,100,2400,3.7914,3.7672,800
+geos,polygon-polygon,touches,100,2400,7.0934,7.0926,0
+geos,polygon-polygon,relate,100,2400,23.3319,23.3218,403373600
+geos,line-polygon,intersects,100,2400,3.0883,3.0673,1523
+geos,line-polygon,crosses,100,2400,16.2536,16.2435,723
+geos,line-polygon,relate,100,2400,24.1921,24.1768,226041120
+geos,polygon-points,contains,100,4000,1.4239,1.4165,1983
+geos,polygon-points prepared,contains,100,4000,0.2784,0.2693,1983
+geos,polygon-small,intersects,100,4000,4.3214,4.3134,2512
+geos,polygon-small prepared,intersects,100,4000,1.2598,1.2536,2512
+geos,polygon-small prepared,contains,100,4000,1.3594,1.3434,1460
+geos,polygon-small prepared,relate,100,4000,4.7107,4.7083,628434560
+blood,polygon-polygon,intersects,1000,240,1.496285,1.489598,174
+blood,polygon-polygon,contains,1000,240,0.98484,0.971305,80
+blood,polygon-polygon,touches,1000,240,1.454558,1.435309,0
+blood,polygon-polygon,relate,1000,240,33.267069,33.258542,43117520
+blood,line-polygon,intersects,1000,240,0.711239,0.69607,160
+blood,line-polygon,crosses,1000,240,8.961521,8.94533,80
+blood,line-polygon,relate,1000,240,26.495568,26.481024,23739216
+blood,polygon-points,contains,1000,4000,1.463517,1.460702,2025
+blood,polygon-points prepared,contains,1000,4000,0.868055,0.856952,2025
+blood,polygon-small,intersects,1000,4000,8.196251,8.187706,3087
+blood,polygon-small prepared,intersects,1000,4000,2.004114,1.99957,3087
+blood,polygon-small prepared,contains,1000,4000,5.640851,5.636979,1047
+blood,polygon-small prepared,relate,1000,4000,11.277494,11.269766,762625240
+zenc,polygon-polygon,intersects,1000,240,3.0207,3.0196,174
+zenc,polygon-polygon,contains,1000,240,1.6749,1.6566,80
+zenc,polygon-polygon,touches,1000,240,3.0521,2.9891,0
+zenc,polygon-polygon,relate,1000,240,39.8388,39.8317,43117520
+zenc,line-polygon,intersects,1000,240,1.6065,1.6045,160
+zenc,line-polygon,crosses,1000,240,15.7181,15.7159,80
+zenc,line-polygon,relate,1000,240,34.3502,34.3344,23739216
+zenc,polygon-points,contains,1000,4000,3.9308,3.9284,2025
+zenc,polygon-points prepared,contains,1000,4000,0.9865,0.9703,2025
+zenc,polygon-small,intersects,1000,4000,13.8064,13.7969,3087
+zenc,polygon-small prepared,intersects,1000,4000,1.8987,1.8879,3087
+zenc,polygon-small prepared,contains,1000,4000,5.2571,5.2425,1047
+zenc,polygon-small prepared,relate,1000,4000,10.7704,10.7420,762625240
+geos,polygon-polygon,intersects,1000,240,5.8072,5.7088,174
+geos,polygon-polygon,contains,1000,240,3.5600,3.5517,80
+geos,polygon-polygon,touches,1000,240,5.8252,5.7966,0
+geos,polygon-polygon,relate,1000,240,101.7794,101.6033,43117520
+geos,line-polygon,intersects,1000,240,2.4896,2.4820,160
+geos,line-polygon,crosses,1000,240,27.4382,27.4352,80
+geos,line-polygon,relate,1000,240,62.3727,62.3549,23739216
+geos,polygon-points,contains,1000,4000,7.8401,7.8366,2025
+geos,polygon-points prepared,contains,1000,4000,2.1020,2.1013,2025
+geos,polygon-small,intersects,1000,4000,23.7857,23.6996,3087
+geos,polygon-small prepared,intersects,1000,4000,4.8820,4.8720,3087
+geos,polygon-small prepared,contains,1000,4000,7.9709,7.9613,1047
+geos,polygon-small prepared,relate,1000,4000,23.9487,23.9361,762625240
+blood,polygon-polygon,intersects,10000,24,1.7284,1.710655,24
+blood,polygon-polygon,contains,10000,24,1.029882,1.024969,8
+blood,polygon-polygon,touches,10000,24,1.7024,1.694464,0
+blood,polygon-polygon,relate,10000,24,381.905204,381.864433,5840840
+blood,line-polygon,intersects,10000,24,0.418452,0.408804,16
+blood,line-polygon,crosses,10000,24,38.838687,38.820992,8
+blood,line-polygon,relate,10000,24,221.468885,221.250355,2375048
+blood,polygon-points,contains,10000,4000,12.796292,12.780723,2016
+blood,polygon-points prepared,contains,10000,4000,7.036303,7.017424,2016
+blood,polygon-small,intersects,10000,4000,71.699625,71.597304,3286
+blood,polygon-small prepared,intersects,10000,4000,9.911914,9.901465,3286
+blood,polygon-small prepared,contains,10000,4000,44.073758,44.058879,1009
+blood,polygon-small prepared,relate,10000,4000,90.721397,90.609076,808819240
+zenc,polygon-polygon,intersects,10000,24,4.1372,4.1299,24
+zenc,polygon-polygon,contains,10000,24,1.6451,1.6408,8
+zenc,polygon-polygon,touches,10000,24,4.1292,4.1224,0
+zenc,polygon-polygon,relate,10000,24,422.2138,421.4154,5840840
+zenc,line-polygon,intersects,10000,24,1.2572,1.2486,16
+zenc,line-polygon,crosses,10000,24,55.5493,55.3893,8
+zenc,line-polygon,relate,10000,24,240.4189,240.3185,2375048
+zenc,polygon-points,contains,10000,4000,38.1404,38.1398,2016
+zenc,polygon-points prepared,contains,10000,4000,8.1008,8.0967,2016
+zenc,polygon-small,intersects,10000,4000,137.3855,137.3433,3286
+zenc,polygon-small prepared,intersects,10000,4000,9.7246,9.6990,3286
+zenc,polygon-small prepared,contains,10000,4000,40.3696,40.3568,1009
+zenc,polygon-small prepared,relate,10000,4000,87.8717,87.8490,808819240
+geos,polygon-polygon,intersects,10000,24,8.5534,8.3423,24
+geos,polygon-polygon,contains,10000,24,4.2288,4.2275,8
+geos,polygon-polygon,touches,10000,24,7.7671,7.7484,0
+geos,polygon-polygon,relate,10000,24,1293.6217,1291.9685,5840840
+geos,line-polygon,intersects,10000,24,1.7838,1.7788,16
+geos,line-polygon,crosses,10000,24,98.4810,97.5981,8
+geos,line-polygon,relate,10000,24,540.2970,538.8812,2375048
+geos,polygon-points,contains,10000,4000,75.7291,75.4665,2016
+geos,polygon-points prepared,contains,10000,4000,23.2910,23.2794,2016
+geos,polygon-small,intersects,10000,4000,204.3472,204.3209,3286
+geos,polygon-small prepared,intersects,10000,4000,40.0226,39.9413,3286
+geos,polygon-small prepared,contains,10000,4000,73.5244,73.4617,1009
+geos,polygon-small prepared,relate,10000,4000,210.7439,210.7297,808819240
+blood,threads-1,intersects,100,100000,76.23566,75.682582,33816655
+blood,threads-1,relate,100,100000,311.482136,311.477815,24987088744
+zenc,threads-1,intersects,100,100000,133.9125,133.6694,33816655
+geos,threads-1,intersects,100,100000,293.3973,293.3910,33816655
+zenc,threads-1,relate,100,100000,432.7847,432.7658,24987088744
+geos,threads-1,relate,100,100000,951.7454,951.3039,24987088744
+blood,threads-4,intersects,100,100000,19.676688,19.6588,33816655
+blood,threads-4,relate,100,100000,81.817275,81.640345,24987088744
+zenc,threads-4,intersects,100,100000,44.8586,34.6841,33816655
+geos,threads-4,intersects,100,100000,88.4683,76.6525,33816655
+zenc,threads-4,relate,100,100000,121.3625,109.1560,24987088744
+geos,threads-4,relate,100,100000,256.4213,256.2006,24987088744
+blood,threads-8,intersects,100,100000,10.529213,10.012026,33816655
+blood,threads-8,relate,100,100000,42.964336,42.840302,24987088744
+zenc,threads-8,intersects,100,100000,28.5796,17.2308,33816655
+geos,threads-8,intersects,100,100000,55.3448,54.4326,33816655
+zenc,threads-8,relate,100,100000,71.0642,70.5067,24987088744
+geos,threads-8,relate,100,100000,141.2506,141.0983,24987088744
+blood,threads-10,intersects,100,100000,10.196731,9.156657,33816655
+blood,threads-10,relate,100,100000,35.300667,35.189962,24987088744
+zenc,threads-10,intersects,100,100000,22.7257,22.6698,33816655
+geos,threads-10,intersects,100,100000,44.3559,44.1747,33816655
+zenc,threads-10,relate,100,100000,61.7889,60.4503,24987088744
+geos,threads-10,relate,100,100000,122.0169,121.2128,24987088744
+blood,join of every pair,contains,100,20000,278.725587,278.569248,9043
+blood,join,contains,100,20000,5.868548,5.857172,9043
+blood,build points,contains,100,20000,0.734071,0.720694,20000
+blood,one zone,contains,100,20000,0.422164,0.420419,2246
+blood,one zone contains_point,contains,100,20000,0.376883,0.371572,2246
+blood,join of every pair,contains,100,20000,279.487894,279.347604,9043
+blood,join,contains,100,20000,5.908085,5.880772,9043
+blood,build points,contains,100,20000,0.722054,0.720166,20000
+blood,one zone,contains,100,20000,0.430788,0.422195,2246
+blood,one zone contains_point,contains,100,20000,0.384979,0.375363,2246

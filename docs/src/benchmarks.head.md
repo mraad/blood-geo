@@ -1,9 +1,10 @@
 # Benchmarks
 
-Measured on 2026-12-28 with Blood 0.0.25 and GEOS 3.15.1. All rows are in the CSV files of [`results/`](../results):
-`phase6-mac.csv`, `phase6-xeon-e5.csv` (Intel, Linux), `phase6-gb10.csv` (NVIDIA GB10) and `phase6-xeon-w.csv` (Intel, Windows). The files of phase 5 have the times before phase 6.
+Measured on 2026-12-28 with `geo` 0.1.1, Blood 0.0.25 and GEOS 3.15.1. All rows are in the CSV files of [`results/`](../results):
+`geo-0.1.1-mac.csv`, `geo-0.1.1-xeon-e5.csv` (Intel, Linux), `geo-0.1.1-gb10.csv` (NVIDIA GB10) and `geo-0.1.1-xeon-w.csv` (Intel, Windows). The files of phase 6 have the
+times before 0.1.1, and those of phase 5 the times before phase 6.
 
-**Contents:** [Main results](#main-results) · [Machines](#machines) · [Method](#method) · [Join and points](#join-and-points) · [Threads](#threads) · [Where Blood is slower](#where-blood-is-slower) · [What phase 6 gained](#what-phase-6-gained) · [Memory, size and build time](#memory-size-and-build-time) · [Spread](#spread) · [Limits](#limits) · [Repeat it](#repeat-it) · [All times](#all-times-in-ms)
+**Contents:** [Main results](#main-results) · [Machines](#machines) · [Method](#method) · [Join and points](#join-and-points) · [Threads](#threads) · [Where Blood is slower](#where-blood-is-slower) · [What 0.1.1 gained](#what-011-gained) · [What phase 6 gained](#what-phase-6-gained) · [Memory, size and build time](#memory-size-and-build-time) · [Spread](#spread) · [Limits](#limits) · [Repeat it](#repeat-it) · [All times](#all-times-in-ms)
 
 ## Main results
 
@@ -12,7 +13,7 @@ A ratio is the time of Blood divided by that of the other program. Below 1, Bloo
 @@MAIN@@
 
 - Blood, Zen C and GEOS gave the same checksum in every row, and the four machines gave the same checksums as each other.
-- Zen C has the same method, but not the improvements of phase 6. They would help it too, so its ratio doesn't compare the languages alone.
+- Zen C has the same method, but not the improvements of phase 6 and 0.1.1. They would help it too, so its ratio doesn't compare the languages alone.
 - Rust `geo` ran only on the Mac. It is faster in 4 of 60 rows, all with 10 vertices. It doesn't promise the answers of GEOS.
 
 ## Machines
@@ -62,12 +63,32 @@ points, one thread:
 
 ## Where Blood is slower
 
-- **Than GEOS:** some prepared calls with 10 vertices. On the Linux machines these are `intersects` and `contains` of `polygon-small`, on Windows
-  `contains` of `polygon-points`. They take 0.07 to 0.54 µs each.
-- **Than Zen C:** a third of the rows, most of them with 10 vertices. Blood checks indexes and overflow, and `geo` makes new lists in each call, about 11 for a
-  small `relate`, where Zen C uses its memory again. We didn't measure the share of each.
-- **Than Rust `geo`:** four plain rows with 10 vertices, by a factor of up to 2.
+- **Than GEOS:** some prepared calls with 10 vertices: `contains` of `polygon-small` on the Linux machines, there also `intersects` on the GB10, and `contains` of
+  `polygon-points` on Windows. They take 0.07 to 0.51 µs each.
+- **Than Zen C:** about a third of the rows, more than half of them with 10 vertices. See [below](#why-zen-c-is-faster-with-10-vertices).
+- **Than Rust `geo`:** four plain rows with 10 vertices, by a factor of up to 2.3.
 - **Loading** takes about 3 to 25 % longer (two measurements) than before phase 6, because the direction of each ring is now found once at the start and not in each call.
+
+### Why Zen C is faster with 10 vertices
+
+We examined `relate` for two polygons with 10 vertices, before 0.1.1:
+
+- On the Mac, Blood needs about 13,500 instructions for a pair and Zen C about 9,060. Both do about the same number of instructions per cycle, so the
+  difference is more work and not slower memory.
+- The largest differences are in finding where the edges meet and in locating a vertex in the other polygon. We don't know the cause of the second one.
+- Overflow checks aren't the cause: without them Blood needs 0.3 % fewer instructions. Blood can't leave out index checks, so we didn't measure those.
+- New lists are a small part at most. A test version used its memory again, with 1 allocation for a `relate` in place of 10. It was slower, because it had to
+  set up and move that memory in each call. Without that cost, we estimate a gain of 5 % at most.
+- `--lto full` takes 6 % less time on the GB10 for the rows with 10 vertices, but a plain point in a polygon took 20 % more. The times here are without it.
+
+## What 0.1.1 gained
+
+Two segments whose boxes don't meet are now left out before the call that compares them. Geometric mean of the time after divided by the time before, rows with
+one thread:
+
+@@GAIN011@@
+
+The two versions were measured at different times of the same day, so a difference of 1 or 2 % says little.
 
 ## What phase 6 gained
 
@@ -88,7 +109,7 @@ Geometric mean of the time after divided by the time before, rows with one threa
 
 ## Memory, size and build time
 
-Peak memory of the benchmark program with 1 pass, file included:
+Measured in phase 6. Peak memory of the benchmark program with 1 pass, file included:
 
 | | Blood | Zen C | GEOS | Rust `geo` |
 |---|---:|---:|---:|---:|
@@ -115,8 +136,8 @@ How much the smaller time of one round is above that of the other, highest value
 
 @@SPREAD@@
 
-The 399 % on Windows comes from one GEOS process. In the first round its plain calls with 10 vertices took 1.4 to 5 times as long. Four more runs agreed
-with the second round, which is the one in the tables. We didn't look for the cause.
+A first run on Windows isn't used: other work took the processor when it started, and its two rounds differed by up to 215 %. The numbers are from a second full
+run on the quiet machine.
 
 Ratios from 0.95 to 1.05 say little.
 
