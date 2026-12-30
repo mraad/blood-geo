@@ -268,6 +268,22 @@ test "a join on threads finds the pairs that a test of every pair finds" {
     }
 }
 
+test "a join on threads gives the error of a pair" {
+    let zones = [shape(.Polygon, [box_ring(0.0, 0.0, 100.0, 100.0)])?]
+    let bad = shape(.Line, [[1.0, 1.0, std.f64.NAN, 2.0, 5.0, 5.0]])?
+    assert (try test_with(.Contains, zones[0], bad)) is .Err(_)
+    // The second list has more candidates than one task takes, so its error comes from the second step.
+    for count in [10u64, JOIN_PART + 10] {
+        let others: Vec<Geom> = []
+        for i in 0..count { others.push(shape(.Point, [[(i % 90).to_f64() + 1.0, 50.0]])?) }
+        provide { std.tasks.PoolTasks } {
+            assert par_join(zones, others, .Contains)?.len() == count
+            others.push(bad.clone())
+            assert (try par_join(zones, others, .Contains)) is .Err(_)
+        }
+    }
+}
+
 // GEOS 3.15.1 gives F01FF0102 for the first pair, because it rounds the crossing to an end of the first line.
 test "edges that almost touch, and extreme coordinates, have exact answers" {
     let t = 1.0f64 / 3.0

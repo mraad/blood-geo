@@ -81,7 +81,10 @@ examples/run.sh                 # builds the examples and checks their output
 ~/.local/blood/blood test geo   # the unit tests
 ```
 
-The version of the library is 0.3.0. Its answers are exact, where 0.2.0 copied the wrong answers of GEOS, and `RelateError.EmptyMember` is gone. The other times in
+The version of the library is 0.4.0. It adds `geo.par_join` and `geo.Boxes.par_of`, and builds the index of a long list faster. It also corrects `join` and `Boxes.near`,
+which could miss neighbours of a point with NaN in y only.
+
+Since 0.3.0 the answers are exact, where 0.2.0 copied the wrong answers of GEOS, and `RelateError.EmptyMember` is gone. The other times in
 this repository are those of 0.1.1. On the M4 Max, 0.3.0 takes 0.99 times as long as 0.2.0 in the median of 52 rows, and 1.09 times in the slowest row.
 A collection of polygons that overlap can take up to twice as long (`results/exact.md`).
 

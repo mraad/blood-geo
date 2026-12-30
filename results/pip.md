@@ -39,7 +39,7 @@ The parts, with 1 thread:
 ## The faster index
 
 `Boxes.of` had the sort of GEOS, step by step, on each level of its tree. Some results of the predicates depend on that order, but those of `Boxes` don't:
-`near` sorts them. So `Boxes` now has a tree of its own (`search_tree` in `geo/tree.blood`): a radix sort of the leaves, by x and then by y in slices, and no
+`near` sorts them. So `Boxes` now has a tree of its own (`slice_tree` in `geo/tree.blood`): a radix sort of the leaves, by x and then by y in slices, and no
 sort for the levels above. The index takes 0.39 times as long as before, and Blood is now faster than GEOS and Zen C in this test, with each number of threads.
 
 | Items in the list | Index before, in µs | After | Search before, in ns | After |
