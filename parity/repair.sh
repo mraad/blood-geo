@@ -32,6 +32,18 @@ open(sys.argv[1] + '/planted.cases', 'wb').write(word(0) + ring(tie) + ring(squa
 open(sys.argv[1] + '/planted.repair', 'wb').write(word(0) + ring(half) + word(0) + ring(square))
 P
 { $T/judge $T/planted.cases $T/planted.repair || true; } | grep '^mismatch 0 A: another area' > /dev/null || { echo "FAILED: a planted error was not found"; rc=1; }
+# A hole with a NaN, and a shell with a part that GEOS loses: the repair is right, and the judge has to see that without the NaN.
+python3 - $T <<'P'
+import struct, sys
+word = lambda *v: struct.pack(f'<{len(v)}Q', *v)
+ring = lambda r: word(len(r)) + b''.join(struct.pack('<2d', *p) for p in r)
+shell = [(500000.1, 4649776.55), (500001.20999999996, 4649776.22), (500000.47, 4649776.33), (500001.57999999996, 4649776.22), (500000.83999999997, 4649776.33), (500000.1, 4649776.55)]
+hole = [(500000.1, 4649776.33), (500000.47, 4649776.4399999995), (float('nan'), 4649776.55), (500001.20999999996, 4649776.4399999995), (500000.47, 4649776.55), (500000.1, 4649776.66), (500000.1, 4649776.33)]
+square = [(0, 0), (2, 0), (2, 2), (0, 2), (0, 0)]
+open(sys.argv[1] + '/nan.cases', 'wb').write(word(0, 3, 2) + ring(shell) + ring(hole) + word(3, 1) + ring(square))
+P
+$T/ours repair < $T/nan.cases > $T/nan.repair
+$T/judge $T/nan.cases $T/nan.repair > $T/nan.out || { cut -c1-600 $T/nan.out; echo "FAILED: a hole with a NaN"; rc=1; }
 
 cat ../zenc-geo/tests/parity/cases/*.txt target/relate/suite.txt | $ORACLE read > $T/suite.cases 2> /dev/null
 compare suite

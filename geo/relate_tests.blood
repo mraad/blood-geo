@@ -402,3 +402,87 @@ test "a large collection of polygons that overlap" {
     assert squares.relate(in_hole)? == "FF2FF1212" && in_hole.relate(squares)? == "FF2FF1212"
     assert squares.relate(small_hole)? == "2121FF212" && squares.prepare().relate(small_hole)? == "2121FF212"
 }
+
+/// Triangles around the origin, with gaps between them. They touch only there.
+priv fn fan(n: u64, turn: f64, size: f64) -> Vec<Vec<f64>> {
+    let out: Vec<Vec<f64>> = []
+    for i in 0..n {
+        let a = 6.283185307179586 * (i.to_f64() + turn) / n.to_f64()
+        let b = a + 2.5 / n.to_f64()
+        out.push([0.0, 0.0, size * a.cos(), size * a.sin(), size * b.cos(), size * b.sin(), 0.0, 0.0])
+    }
+    out
+}
+
+priv fn parts(rings: [Vec<f64>]) -> Geom fails { Error } {
+    let b = Builder.new()
+    b.begin(.MultiPolygon)?
+    for r in rings { add(mut b, .Polygon, [r.clone()])? }
+    b.end()?
+    Builder.finish(move b)?
+}
+
+/// Squares on a grid. `step` has no common divisor with 400, so it gives another order of the same squares.
+priv fn grid_of_squares(step: u64, at: f64) -> Geom fails { Error } {
+    let out: Vec<Vec<f64>> = []
+    for i in 0..400u64 {
+        let k = i * step % 400
+        let x = (k % 20).to_f64() + at
+        let y = (k / 20).to_f64() + at
+        out.push(box_ring(x, y, x + 0.3, y + 0.3))
+    }
+    parts(out)?
+}
+
+test "many edges in one point need memory for each edge, not for each pair" {
+    let ga = parts(fan(300, 0.0, 1.0))?
+    let gb = parts(fan(300, 0.2, 1.0))?
+    let a = side_of(ga, true)
+    let b = side_of(gb, true)
+    let box = ga.elems[0].envelope
+    let xa = index_of_edges(edges_of(ga, 0, box)?)
+    let xb = index_of_edges(edges_of(gb, 1, box)?)
+    let s = Engine { ga, gb, a, b, xa, xb, box }
+    let p = progress(.Relate)
+    let found = nothing_found()
+    for i in 0..s.xa.edges.chains.len() {
+        for j in 0..s.xb.edges.chains.len() {
+            let u = s.xa.edges.chains[i]
+            let v = s.xb.edges.chains[j]
+            meet_chains(mut p, mut found, s, ChainOf { is_a: true, index: i }, u.first, u.last, ChainOf { is_a: false, index: j }, v.first, v.last)?
+        }
+    }
+    // Two sections for each pair would be 180,000 or more.
+    assert found.sections.len() > 600 && found.sections.len() < 5000
+    // Each triangle overlaps with the one of the other fan.
+    assert ga.relate(gb)? == "212101212" && ga.clone().prepare().relate(gb)? == "212101212"
+    assert ga.relate(ga)? == "2FFF1FFF2"
+}
+
+test "the order of the parts doesn't change the index or the answers" {
+    let ordered = grid_of_squares(1, 0.0)?
+    let mixed = grid_of_squares(149, 0.0)?
+    let other = grid_of_squares(171, 0.5)?
+    let t = chain_tree(edges_of(mixed, 0, mixed.elems[0].envelope)?, false)
+    let found: Vec<u64> = []
+    find_boxes(t, t.nodes.len() - 1, Rect { x0: 5.1, y0: 5.1, x1: 5.2, y1: 5.2 }, mut found)
+    assert found.len() < 5
+    // In a tree with neighbours together, few nodes above the leaves have this point.
+    let near = [n for n in t.nodes[t.leaf_count..] if rect_has(n.envelope, Point { x: 5.1, y: 5.1 })]
+    assert near.len() < 12
+    assert mixed.is_valid()? && ordered.relate(mixed)? == "2FFF1FFF2" && mixed.relate(other)? == "FF2FF1212"
+    assert !mixed.intersects(other)? && mixed.intersects(ordered)?
+    let a = side_of(mixed, true)
+    let b = side_of(other, true)
+    assert has_many_points(progress(.Intersects), mixed, a, other, b) && has_many_points(progress(.Relate), other, b, mixed, a)
+}
+
+test "many holes in one point are valid, and each is in the list once" {
+    for size in [1.0f64, 1e60] {
+        let rings: Vec<Vec<f64>> = [box_ring(-2.0 * size, -2.0 * size, 2.0 * size, 2.0 * size)]
+        for r in fan(200, 0.0, size) { rings.push(r.clone()) }
+        let g = shape(.Polygon, rings)?
+        let touches = Touches { list: [], seen: Set.new<(u64, u64, u64)>() }
+        assert are_rings_apart(mut touches, g, 0)? && touches.list.len() == 200 && g.is_valid()?
+    }
+}

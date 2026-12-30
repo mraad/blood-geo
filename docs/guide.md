@@ -170,8 +170,8 @@ The method is RelateNG by Martin Davis, as in JTS and GEOS. Each step can decide
 3. **Points and vertices.** Points, line ends and one vertex of each ring are located in the other geometry. A ray to the right counts
    crossings. If the usual arithmetic can't tell the side of an edge, exact integers do.
 4. **Edges.** Edges are grouped into chains that go in one direction, so the envelope of any part of a chain is that of its two ends. A tree over
-   the chains finds the pairs that can meet. A chain is near the next one, so the tree needs no sort, except where GEOS's order
-   changes the result (coordinates that are infinite, NaN or extreme). Two edges with boxes that don't meet are left out before the exact test.
+   the chains finds the pairs that can meet. A chain is near the next one of its ring, so the tree needs no sort, except for a shape with
+   64 or more rings and lines, or where GEOS's order changes the result (infinite and NaN coordinates). Two edges with boxes that don't meet are left out before the exact test.
    A crossing keeps its two edges, because its rounded point can be on the wrong side of a third edge.
 5. **Nodes.** Where edges meet, they are sorted by angle, and the areas between them give the last cells of the matrix.
 

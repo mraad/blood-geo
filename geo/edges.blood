@@ -169,9 +169,14 @@ priv fn section_at(e: Edges, u: Segment, p: Point) -> Section {
     }
 }
 
-/// `is_in_order`: in the order of GEOS, for coordinates that aren't finite. Otherwise the order can't change a result, and a chain
-/// is near the next one, so the tree needs no sort.
-priv fn chain_tree(e: Edges, is_in_order: bool) -> Tree { tree_over([c.envelope for c in e.chains], is_in_order) }
+/// From this number of lines and rings on, or of elements, their order can matter for the time.
+priv const MANY_PARTS: u64 = 64
+
+/// `is_in_order`: in the order of GEOS, for coordinates that aren't finite. Otherwise the order can't change a result. A chain is
+/// near the next one of its ring, so the tree of a few rings needs no sort. But the rings can come in any order.
+priv fn chain_tree(e: Edges, is_in_order: bool) -> Tree {
+    tree_over([c.envelope for c in e.chains], is_in_order || e.paths.len() >= MANY_PARTS)
+}
 
 /// A segment and its chain.
 @derive(Copy)
@@ -207,11 +212,12 @@ priv fn find_near_in_chain(e: Edges, chain: u64, i: u64, j: u64, q: Point, mut o
 /// A hash table over the points of [[Edges]]: the index of a point + 1, or 0 for a free slot. The size is a power of 2.
 priv struct VertexTable { priv slots: Vec<u64> }
 
+/// The same for all equal points: -0 and 0 are equal.
+priv fn bits_of(p: Point) -> (u64, u64) { ((p.x + 0.0).to_bits(), (p.y + 0.0).to_bits()) }
+
 @overflow(wrap)
 priv fn hash_of(p: Point) -> u64 {
-    // -0 and 0 are equal.
-    let x = (p.x + 0.0).to_bits()
-    let y = (p.y + 0.0).to_bits()
+    let (x, y) = bits_of(p)
     let h = (x ^ (y * 0x9E37_79B9_7F4A_7C15)) * 0xD6E8_FEB8_6659_FD93
     h ^ (h >> 32)
 }

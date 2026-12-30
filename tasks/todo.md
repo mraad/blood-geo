@@ -20,7 +20,7 @@
 - [x] `geo` 0.5.0: shapes with thousands of parts, a limit for nesting in `Builder`, and `Polygon` moved to `smoke/` (`results/many-parts.md`)
 - [x] Blood 0.0.28, with all comparisons on macOS, Linux and Windows (`results/blood-0.0.28.md`)
 - [x] `geo` 0.5.1: works as a Git package in another project, with `caps: [.Scheduler]`
-- [ ] `parity/repair.sh 90000 251230` reports 1 mismatch, in 0.5.0 too. `geo` is right: GEOS loses a part of the shell, and the hole meets a spike. `parity/repair.c` knows
-  each of the two cases, but not both in one shape
+- [x] `geo` 0.5.2: parts in a random order, two shapes with many parts, and many edges in one point (`results/many-parts.md`)
+- [x] `parity/repair.sh 90000 251230` reported 1 mismatch, but `geo` was right. The hole had a NaN, so GEOS gave no distance and the judge didn't see the spike
 - [ ] The times of 0.3.0 on Linux and Windows
 - [ ] The times of `is_valid` and `repair` against GEOS
