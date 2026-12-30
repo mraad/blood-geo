@@ -90,33 +90,32 @@ priv fn code_of(sum: f64) -> u64 {
     if bits >> 63 == 0 { bits | 0x8000_0000_0000_0000 } else { 0xffff_ffff_ffff_ffff - bits }
 }
 
-/// Sorts `a[from..end]` by code, one byte at a time from the lowest. `other` is scratch of the same length.
-priv fn radix_sort(mut a: Vec<Coded>, mut other: Vec<Coded>, from: u64, end: u64) {
+/// Sorts `a` by code, one byte at a time from the lowest. `other` is scratch of the same length.
+priv fn radix_sort(mut a: Vec<Coded>, mut other: Vec<Coded>) {
     let counts: Vec<u64> = Vec.filled(8 * 256, 0)
-    for i in from..end {
-        let code = a[i].code
+    for c in a {
+        let code = c.code
         for d in 0..8u64 { counts[256 * d + (code >> (8 * d) & 255)] += 1 }
     }
     let is_in_other = false
     for d in 0..8u64 {
-        let at = from
+        let at: u64 = 0
         let is_equal = false
         for k in 256 * d..256 * d + 256 {
             let n = counts[k]
-            if n == end - from { is_equal = true }
+            if n == a.len() { is_equal = true }
             counts[k] = at
             at += n
         }
         if is_equal { continue }
-        if is_in_other { move_by_byte(other, mut a, from, end, d, mut counts) } else { move_by_byte(a, mut other, from, end, d, mut counts) }
+        if is_in_other { move_by_byte(other, mut a, d, mut counts) } else { move_by_byte(a, mut other, d, mut counts) }
         is_in_other = !is_in_other
     }
-    if is_in_other { for i in from..end { a[i] = other[i] } }
+    if is_in_other { for i in 0..a.len() { a[i] = other[i] } }
 }
 
-priv fn move_by_byte(a: Vec<Coded>, mut to: Vec<Coded>, from: u64, end: u64, d: u64, mut next: Vec<u64>) {
-    for i in from..end {
-        let c = a[i]
+priv fn move_by_byte(a: Vec<Coded>, mut to: Vec<Coded>, d: u64, mut next: Vec<u64>) {
+    for c in a {
         let k = 256 * d + (c.code >> (8 * d) & 255)
         to[next[k]] = c
         next[k] += 1
@@ -142,7 +141,7 @@ priv fn sorted_part(gs: [Geom], p: u64) -> SortedPart {
         order.push(Coded { code: code_of(r.x0 + r.x1), item: i })
     }
     let other: Vec<Coded> = Vec.filled(n, Coded { code: 0, item: 0 })
-    radix_sort(mut order, mut other, 0, n)
+    radix_sort(mut order, mut other)
     SortedPart { codes: [c.code for c in order], leaves: [leaf(envelopes[c.item], from + c.item) for c in order] }
 }
 
@@ -176,7 +175,7 @@ priv fn slice_tree(parts: [SortedPart], limits: [u64], s: u64) -> Tree {
     }
     let n = leaves.len()
     let other: Vec<Coded> = Vec.filled(n, Coded { code: 0, item: 0 })
-    radix_sort(mut order, mut other, 0, n)
+    radix_sort(mut order, mut other)
     let nodes: Vec<TreeNode> = Vec.with_capacity(n + n / 4 + 4)
     for c in order { nodes.push(leaves[c.item]) }
     packed(move nodes, false)
