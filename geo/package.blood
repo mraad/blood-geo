@@ -1,7 +1,6 @@
-/// `geo`: 2D geometry in pure Blood. No host access and no C code.
+/// `geo`: 2D geometry in pure Blood. No files, no network and no C code. `par_join` and `Boxes.par_of` use threads.
 Package {
     name: "geo"
-    version: "0.5.0"
-    caps: []
-    test_caps: [.Scheduler]
+    version: "0.5.1"
+    caps: [.Scheduler]
 }

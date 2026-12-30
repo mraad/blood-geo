@@ -2,7 +2,7 @@
 Package {
     name: "smoke"
     entry: "smoke.main"
-    deps: [Dep { name: "geo", caps: [] }]
+    deps: [Dep { name: "geo", caps: [.Scheduler] }]
     ffi: Ffi {
         symbols: ["GEOS*"]
         common: Link { libs: ["geos_c"] }
