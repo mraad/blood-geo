@@ -2,6 +2,6 @@
 Package {
     name: "parity"
     entry: "parity.main"
-    caps: [.Stdio, .Env]
-    deps: [Dep { name: "geo", caps: [] }]
+    caps: [.Stdio, .Env, .Scheduler]
+    deps: [Dep { name: "geo", caps: [.Scheduler] }]
 }

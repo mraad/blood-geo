@@ -81,7 +81,10 @@ examples/run.sh                 # builds the examples and checks their output
 ~/.local/blood/blood test geo   # the unit tests
 ```
 
-The version of the library is 0.5.0. A point in a prepared shape with thousands of parts or holes is found much faster, and so is the repair of such a shape
+The version of the library is 0.5.1. It works as a Git package in another project ([docs/guide.md](docs/guide.md)), and 0.4.0 and 0.5.0 didn't: they use threads in
+`par_join` and `Boxes.par_of`, but didn't ask for them. A package that uses `geo` now has to grant `caps: [.Scheduler]`. The answers are those of 0.5.0.
+
+In 0.5.0, a point in a prepared shape with thousands of parts or holes is found much faster, and so is the repair of such a shape
 ([results/many-parts.md](results/many-parts.md)). `Builder` refuses more than 64 levels, as `from_wkb` does. The type `Polygon`, which rounded, is gone from the library.
 
 0.4.0 added `geo.par_join` and `geo.Boxes.par_of`, and builds the index of a long list faster. It also corrected `join` and `Boxes.near`,

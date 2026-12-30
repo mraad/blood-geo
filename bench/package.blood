@@ -2,5 +2,5 @@
 Package {
     name: "bench"
     entry: "bench.main"
-    deps: [Dep { name: "geo", caps: [] }]
+    deps: [Dep { name: "geo", caps: [.Scheduler] }]
 }

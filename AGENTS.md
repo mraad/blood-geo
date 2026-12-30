@@ -10,7 +10,7 @@
 - Never decide from a rounded crossing point. A crossing is a `Spot` (`geo/exact.blood`): its two segments, a near point and a bound for the error.
 - **Never reorder or fuse a formula** in `geo/robust.blood` or the code that uses it: the bounds for the error hold for these steps only.
 - A shortcut that changes the order of work is for finite, moderate coordinates only: with NaN and infinity there is no exact answer, and `geo` keeps the order of GEOS.
-- `geo` never links GEOS and has `caps: []`. Only `smoke/` and the judge programs link it.
+- `geo` never links GEOS and has `caps: [.Scheduler]`, for the threads of `par_join` and `Boxes.par_of`, and nothing more. Only `smoke/` and the judge programs link it.
 - Port code only from zenc-geo (MIT, with JTS under EDL). The library of rattle-geo is LGPL: don't port from it. Its judge programs are only run.
 - The sibling folders (`zenc-geo`, `rattle-geo`, `hare-geo`) and the `blood` checkout are read-only here.
 - Blood stays at the version in `workspace.blood` until all comparisons pass on a new one.

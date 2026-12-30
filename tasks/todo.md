@@ -19,5 +19,8 @@
 - [x] `geo` 0.4.0: `par_join` and `Boxes.par_of`, and a NaN in y no longer hides neighbours in `Boxes` (`results/pip.md`)
 - [x] `geo` 0.5.0: shapes with thousands of parts, a limit for nesting in `Builder`, and `Polygon` moved to `smoke/` (`results/many-parts.md`)
 - [x] Blood 0.0.28, with all comparisons on macOS, Linux and Windows (`results/blood-0.0.28.md`)
+- [x] `geo` 0.5.1: works as a Git package in another project, with `caps: [.Scheduler]`
+- [ ] `parity/repair.sh 90000 251230` reports 1 mismatch, in 0.5.0 too. `geo` is right: GEOS loses a part of the shell, and the hole meets a spike. `parity/repair.c` knows
+  each of the two cases, but not both in one shape
 - [ ] The times of 0.3.0 on Linux and Windows
 - [ ] The times of `is_valid` and `repair` against GEOS

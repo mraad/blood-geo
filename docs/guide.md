@@ -15,10 +15,16 @@ examples/run.sh
 To use the library in a package of the same workspace, add it to `package.blood`:
 
 ```blood
-deps: [Dep { name: "geo", caps: [] }]
+deps: [Dep { name: "geo", caps: [.Scheduler] }]
 ```
 
-`caps: []` means that the library can't read files, open a network connection or call C code.
+In a project of your own, name the repository and the full commit, and then run `blood pkg lock`. It needs version 0.5.1 or later:
+
+```blood
+deps: [Dep { name: "geo", caps: [.Scheduler], source: .Git { url: "https://github.com/mraad/blood-geo.git", rev: "COMMIT", path: "geo" } }]
+```
+
+`.Scheduler` is for the threads of `geo.par_join` and `geo.Boxes.par_of`. The library can't read files, open a network connection or call C code.
 
 ## Make a geometry
 
