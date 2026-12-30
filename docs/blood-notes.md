@@ -1,6 +1,6 @@
 # Notes on Blood
 
-Written with version 0.0.25. The project now uses 0.0.26, and these points weren't all tested again there.
+Written with version 0.0.25. The project now uses 0.0.28, and these points weren't all tested again there.
 
 Reported to the Blood project as feature requests:
 [#10846](https://github.com/anomalyco/blood/issues/10846) (lint for `x += f(mut x)`),
@@ -31,5 +31,5 @@ lost error detail (#8842) and changes to the result of a call (#2712).
 - **`blood profile --static` lists each copy of a generic function** as an equal finding ([#10955](https://github.com/anomalyco/blood/issues/10955)).
 - **Windows works**, although Blood calls it experimental ([our note](https://github.com/anomalyco/blood/issues/187#issuecomment-8162966778)): check, tests, builds and answers, without a change in the code. It needs the Visual Studio
   Build Tools, and Clang and `lld-link` on the `PATH`.
-- **Version 0.0.26** needs no change in this project, and gives the same answers at the same speed ([report](../results/blood-0.0.26.md)).
+- **Versions 0.0.26 and 0.0.28** need no change in this project, and give the same answers at the same speed (reports: [0.0.26](../results/blood-0.0.26.md), [0.0.28](../results/blood-0.0.28.md)).
 - **`blood profile --sample` shows 5 functions.** `--folded FILE` writes all stacks.
