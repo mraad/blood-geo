@@ -2,7 +2,7 @@
 
 2026-12-30. The code of `geo` is the same as with Blood 0.0.26: `blood rewrite --to 0.0.28 --from 0.0.26` changes no file. GEOS is 3.15.1. Version 0.0.27 was left out.
 
-**Result: the judge finds no wrong answer on macOS and Linux. On the Mac, the answers have the same bits as with 0.0.26, at the same speed. Windows wasn't tested.**
+**Result: the judge finds no wrong answer on macOS and Linux, and Windows gives the same bits as the Mac. On the Mac, the answers have the same bits as with 0.0.26, at the same speed.**
 
 | | M4 Max, macOS | x86-64 Linux, emulated on the M4 Max | arm64 Linux, in Docker on the M4 Max |
 |---|---:|---:|---:|
@@ -15,6 +15,10 @@
 | `repair` (`parity/repair.sh`): repaired, mismatches | 33,127, 0 | 36,056, 0 | 36,065, 0 |
 
 The examples pass on the Mac. The programs have no fused operations.
+
+**Windows** (Xeon W-2133, Windows 11, Clang 21.1.8): the 42 unit tests of `geo` and the examples pass. The predicates, `is_valid` and `repair` write the same bytes as on the Mac, in the
+release and the dev build, for 40,000 random pairs, 2,000 with many vertices, 20,000 with NaN or infinity (seed 703), and the 4,728 pairs of the test files. The program has no fused
+operations. The exact judge didn't run there. The 5 tests of `smoke/` can't run there, also not with 0.0.26: `smoke/` links GEOS, and has no settings for that on Windows.
 
 **Against Blood 0.0.26**, on the M4 Max:
 
