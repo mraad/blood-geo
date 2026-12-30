@@ -18,5 +18,7 @@
 - [x] A faster index in `Boxes` and `join`, for lists of 2,000 items or more (`results/pip.md`)
 - [x] `geo` 0.4.0: `par_join` and `Boxes.par_of`, and a NaN in y no longer hides neighbours in `Boxes` (`results/pip.md`)
 - [x] `geo` 0.5.0: shapes with thousands of parts, a limit for nesting in `Builder`, and `Polygon` moved to `smoke/` (`results/many-parts.md`)
+- [x] Blood 0.0.28, on macOS and Linux (`results/blood-0.0.28.md`)
+- [ ] Blood 0.0.28 on Windows
 - [ ] The times of 0.3.0 on Linux and Windows
 - [ ] The times of `is_valid` and `repair` against GEOS

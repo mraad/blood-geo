@@ -6,7 +6,7 @@ How to use `geo`, and how it works. All code here is also in [`examples/`](../ex
 
 ## Start
 
-You need Blood 0.0.26 with Clang 16 or later. The library and the examples don't need GEOS.
+You need Blood 0.0.28 with Clang 16 or later. The library and the examples don't need GEOS.
 
 ```sh
 examples/run.sh
@@ -196,4 +196,4 @@ largest coordinate. [known.md](known.md#repair) has the differences.
 
 - 2D only. No Z, M, SRID or curves, and only little-endian WKB.
 - No intersection, union or buffer. Only `repair` makes a new geometry.
-- Blood is pre-alpha. This project works with version 0.0.26, and another version can break it.
+- Blood is pre-alpha. This project works with version 0.0.28, and another version can break it.
