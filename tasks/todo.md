@@ -17,5 +17,6 @@
 - [x] `examples/pip`, and point in polygon on map data against Zen C, GEOS and GDAL (`results/pip.md`)
 - [x] A faster index in `Boxes` and `join`, for lists of 2,000 items or more (`results/pip.md`)
 - [x] `geo` 0.4.0: `par_join` and `Boxes.par_of`, and a NaN in y no longer hides neighbours in `Boxes` (`results/pip.md`)
+- [x] `geo` 0.5.0: shapes with thousands of parts, a limit for nesting in `Builder`, and `Polygon` moved to `smoke/` (`results/many-parts.md`)
 - [ ] The times of 0.3.0 on Linux and Windows
 - [ ] The times of `is_valid` and `repair` against GEOS

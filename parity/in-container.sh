@@ -3,7 +3,7 @@
 set -euo pipefail
 T=target/arithmetic rc=0
 uname -sm
-blood check && blood lint && blood test geo
+blood check && blood lint && blood test geo smoke
 rm -rf $T; mkdir -p $T
 g++ -O2 -std=c++17 -ffp-contract=off -DUSE_UNSTABLE_GEOS_CPP_API ../rattle-geo/parity/primitives.cpp -o $T/primitives -lgeos
 for mode in "" --dev; do

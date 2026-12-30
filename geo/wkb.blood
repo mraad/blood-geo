@@ -1,9 +1,6 @@
 /// Reads WKB (Well-Known Binary) of all 2D types, little-endian. The bytes can come from outside.
 namespace geo
 
-/// Levels of collections in collections. This limits the recursion.
-pub const MAX_DEPTH: u64 = 64
-
 priv fn f64_at(b: [u8], at: u64) -> f64 { std.f64.from_bits(std.bytes.load_u64_le(b, at)) }
 
 priv fn next_u32(b: [u8], mut at: u64) -> u32 fails { Error } {
@@ -36,12 +33,12 @@ priv fn kind_of(code: u32) -> Kind fails { Error } {
     }
 }
 
-priv fn add_geometry(b: [u8], mut at: u64, mut to: Builder, depth: u64) fails { Error } {
+/// [[Builder.begin]] limits the recursion.
+priv fn add_geometry(b: [u8], mut at: u64, mut to: Builder) fails { Error } {
     if at == b.len() { fail .BadLength }
     if b[at] != 1 { fail .NotSupported }
     at += 1
     let kind = kind_of(next_u32(b, mut at)?)?
-    if depth == 0 { fail .TooDeep }
     to.begin(kind)?
     if kind == .Point {
         if b.len() - at < 16 { fail .BadLength }
@@ -57,7 +54,7 @@ priv fn add_geometry(b: [u8], mut at: u64, mut to: Builder, depth: u64) fails { 
                     let n = next_u32(b, mut at)?.to_u64()
                     add_ring(b, mut at, mut to, n)?
                 } else {
-                    add_geometry(b, mut at, mut to, depth - 1)?
+                    add_geometry(b, mut at, mut to)?
                 }
             }
         }
@@ -69,7 +66,7 @@ priv fn add_geometry(b: [u8], mut at: u64, mut to: Builder, depth: u64) fails { 
 pub fn Geom.from_wkb(b: [u8]) -> Geom fails { Error } {
     let to = Builder.new()
     let at: u64 = 0
-    add_geometry(b, mut at, mut to, MAX_DEPTH)?
+    add_geometry(b, mut at, mut to)?
     if at != b.len() { fail .BadLength }
     Builder.finish(move to)?
 }

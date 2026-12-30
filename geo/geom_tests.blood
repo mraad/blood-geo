@@ -84,6 +84,18 @@ test "WKB can nest 64 levels, and 100,000 levels are an error" {
     assert refused(bomb.view_of()) == .Some(.TooDeep)
 }
 
+test "the builder can nest 64 levels too" {
+    let b = Builder.new()
+    for _ in 0..MAX_DEPTH { b.begin(.Collection)? }
+    assert (try b.begin(.Collection)).err() == .Some(.TooDeep)
+    b.end()?
+    // Closed levels don't count.
+    for _ in 0..100u64 {
+        b.begin(.Point)?
+        b.end()?
+    }
+}
+
 priv fn built(kind: Kind, xy: [f64]) -> Geom fails { Error } {
     let b = Builder.new()
     b.begin(kind)?

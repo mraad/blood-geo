@@ -81,7 +81,10 @@ examples/run.sh                 # builds the examples and checks their output
 ~/.local/blood/blood test geo   # the unit tests
 ```
 
-The version of the library is 0.4.0. It adds `geo.par_join` and `geo.Boxes.par_of`, and builds the index of a long list faster. It also corrects `join` and `Boxes.near`,
+The version of the library is 0.5.0. A point in a prepared shape with thousands of parts or holes is found much faster, and so is the repair of such a shape
+([results/many-parts.md](results/many-parts.md)). `Builder` refuses more than 64 levels, as `from_wkb` does. The type `Polygon`, which rounded, is gone from the library.
+
+0.4.0 added `geo.par_join` and `geo.Boxes.par_of`, and builds the index of a long list faster. It also corrected `join` and `Boxes.near`,
 which could miss neighbours of a point with NaN in y only.
 
 Since 0.3.0 the answers are exact, where 0.2.0 copied the wrong answers of GEOS, and `RelateError.EmptyMember` is gone. The other times in
@@ -131,7 +134,7 @@ They need GEOS 3.15.1, and [zenc-geo](https://github.com/mraad/zenc-geo) (with t
 - [Benchmarks](docs/benchmarks.md): all times on four processors
 - [Known GEOS cases](docs/known.md): where GEOS is wrong or crashes, and what `geo` does
 - [Notes about Blood](docs/blood-notes.md): what we learned about the language
-- Reports: [smoke test](results/smoke.md), phases [1](results/phase1.md), [2](results/phase2.md), [3](results/phase3.md), [4](results/phase4.md), [5](results/phase5.md), [6](results/phase6.md), [geo 0.1.1](results/geo-0.1.1.md), [validity and repair](results/repair.md), [exact answers](results/exact.md), [Blood 0.0.26](results/blood-0.0.26.md), and [point in polygon on map data](results/pip.md)
+- Reports: [smoke test](results/smoke.md), phases [1](results/phase1.md), [2](results/phase2.md), [3](results/phase3.md), [4](results/phase4.md), [5](results/phase5.md), [6](results/phase6.md), [geo 0.1.1](results/geo-0.1.1.md), [validity and repair](results/repair.md), [exact answers](results/exact.md), [Blood 0.0.26](results/blood-0.0.26.md), [point in polygon on map data](results/pip.md), and [shapes with many parts](results/many-parts.md)
 
 Related projects: [zenc-geo](https://github.com/mraad/zenc-geo), [rattle-geo](https://github.com/mraad/rattle-geo) and [hare-geo](https://github.com/mraad/hare-geo).
 

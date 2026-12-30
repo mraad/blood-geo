@@ -35,6 +35,8 @@ priv fn repair_or_throw(g: Geom) -> Geom fails { NonFinite, RelateError, Error, 
     }
     if is_valid_or_throw(g)? { return g.clone() }
     let to = Builder.new()
+    // A polygon at the deepest level can become a multipolygon.
+    to.room += 1
     add_repaired(g, 0, mut to)?
     let fixed = Builder.finish(move to)?
     if !is_valid_or_throw(fixed)? { fail RepairError.Unsettled }
@@ -486,6 +488,8 @@ priv fn sides_of(g: Graph, rings: [Outline]) -> Vec<bool> fails { NonFinite } {
         holes: Vec.filled<u64>(of, 0),
         covers: 0,
     }
+    let t = tree_over([o.envelope for o in rings], true)
+    let near: Vec<u64> = []
     let is_seen = Vec.filled<bool>(g.points.len(), false)
     let has_ring = Vec.filled<bool>(rings.len(), false)
     for p in 0..g.points.len() {
@@ -513,9 +517,12 @@ priv fn sides_of(g: Graph, rings: [Outline]) -> Vec<bool> fails { NonFinite } {
         }
         // The other rings don't meet this part, so it lies on one side of each.
         let around: Vec<(u64, i64)> = []
-        for r in 0..rings.len() {
-            if has_ring[r] || !rect_has(rings[r].envelope, g.points[p]) { continue }
-            let turns = winding(g.points[p], rings[r].points)?
+        let q = g.points[p]
+        near.clear()
+        find_covering(t, t.nodes.len() - 1, Rect { x0: q.x, y0: q.y, x1: q.x, y1: q.y }, mut near)
+        for r in near {
+            if has_ring[r] { continue }
+            let turns = winding(q, rings[r].points)?
             if turns != 0 { around.push((r, turns)) }
         }
         for r in own { has_ring[r] = false }

@@ -32,6 +32,8 @@ priv struct RingEdge { priv ring: u64, priv end: u64 }
 priv struct Slabs {
     priv edges: Vec<RingEdge>,
     priv starts: Vec<u64>,
+    /// The shell of the polygon that each ring belongs to.
+    priv shells: Vec<u64>,
     priv y0: f64,
     /// Slabs per unit of height.
     priv scale: f64,
@@ -68,9 +70,11 @@ priv fn slabs_of(g: Geom) -> Slabs {
     let t = Slabs {
         edges: [],
         starts: Vec.filled<u64>(count + 1, 0),
+        shells: Vec.filled<u64>(g.rings.len(), 0),
         y0,
         scale: if height > 0.0 { count.to_f64() / height } else { 0.0 },
     }
+    for e in g.elems { for r in e.first_ring..e.first_ring + e.ring_count { t.shells[r] = e.first_ring } }
     // Count the edges of each slab, and then put them in their place.
     let ranges: Vec<(u64, u64)> = Vec.with_capacity(all.len())
     for e in all {
@@ -103,17 +107,39 @@ priv fn first_in_slab(t: Slabs, k: u64, ring: u64) -> u64 {
     lo
 }
 
-/// [[locate_in_ring]] with only the edges at the height of `q`.
-priv fn locate_in_slab(g: Geom, t: Slabs, ring: u64, q: Point) -> Location fails { NonFinite } {
-    let k = slab_at(t, q.y)
-    let is_odd = false
-    for e in t.edges[first_in_slab(t, k, ring)..t.starts[k + 1]] {
-        if e.ring != ring { break }
-        match ray_step(q, point_at(g, e.end - 1), point_at(g, e.end))? {
-            .On => { return .Boundary }
-            .Cross => { is_odd = !is_odd }
-            .Miss => {}
+/// [[locate_in_polygonal]] with only the edges at the height of `q`. A ring without an edge there doesn't have `q`, so the time doesn't
+/// depend on the number of rings.
+priv fn locate_by_height(g: Geom, t: Slabs, i: u64, q: Point) -> Location fails { NonFinite } {
+    if !rect_has(g.elems[i].envelope, q) { return .Exterior }
+    let last = g.elems[g.elems[i].end - 1]
+    let past = last.first_ring + last.ring_count
+    let slab = slab_at(t, q.y)
+    let stop = t.starts[slab + 1]
+    let at = first_in_slab(t, slab, g.elems[i].first_ring)
+    // The shell of the polygon in turn, and whether `q` is in it and in none of its holes so far.
+    let shell: Option<u64> = .None
+    let is_inside = false
+    while at < stop && t.edges[at].ring < past {
+        let r = t.edges[at].ring
+        if shell != .Some(t.shells[r]) {
+            if is_inside { return .Interior }
+            shell = .Some(t.shells[r])
         }
+        let is_shell = t.shells[r] == r
+        let is_needed = (is_shell || is_inside) && rect_has(g.rings[r].envelope, q)
+        let is_odd = false
+        while at < stop && t.edges[at].ring == r {
+            if is_needed {
+                let end = t.edges[at].end
+                match ray_step(q, point_at(g, end - 1), point_at(g, end))? {
+                    .On => { return .Boundary }
+                    .Cross => { is_odd = !is_odd }
+                    .Miss => {}
+                }
+            }
+            at += 1
+        }
+        if is_odd { is_inside = is_shell }
     }
-    if is_odd { .Interior } else { .Exterior }
+    if is_inside { .Interior } else { .Exterior }
 }

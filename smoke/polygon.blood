@@ -1,21 +1,23 @@
 /// Polygons with one ring: WKB, area, centroid, convex hull and point in polygon.
-/// The same algorithms as `zenc-geo/native.zc`.
-namespace geo
+/// The same algorithms as `zenc-geo/native.zc`, to compare the speed of the languages. They round, and `geo` doesn't.
+namespace smoke
 
 /// A closed ring of at least 4 vertices, all finite, as interleaved x and y.
 pub struct Polygon { priv xy: Vec<f64> }
 
+priv fn f64_at(b: [u8], at: u64) -> f64 { std.f64.from_bits(std.bytes.load_u64_le(b, at)) }
+
 /// Little-endian WKB Point.
-pub fn Point.from_wkb(b: [u8]) -> Point fails { Error } {
+priv fn point_from_wkb(b: [u8]) -> geo.Point fails { geo.Error } {
     if b.len() != 21 { fail .BadLength }
     if b[0] != 1 || std.bytes.load_u32_le(b, 1) != 1 { fail .NotSupported }
-    let p = Point { x: f64_at(b, 5), y: f64_at(b, 13) }
+    let p = geo.Point { x: f64_at(b, 5), y: f64_at(b, 13) }
     if !p.x.is_finite() || !p.y.is_finite() { fail .NotFinite }
     p
 }
 
 /// Little-endian WKB Polygon with one ring.
-pub fn Polygon.from_wkb(b: [u8]) -> Polygon fails { Error } {
+pub fn Polygon.from_wkb(b: [u8]) -> Polygon fails { geo.Error } {
     if b.len() < 13 { fail .BadLength }
     if b[0] != 1 || std.bytes.load_u32_le(b, 1) != 3 || std.bytes.load_u32_le(b, 5) != 1 { fail .NotSupported }
     let count = std.bytes.load_u32_le(b, 9).to_u64()
@@ -47,7 +49,7 @@ pub fn Polygon.area(g: Polygon) -> f64 {
 }
 
 /// Area-weighted centroid. For a ring with area 0 it is the middle of the envelope.
-pub fn Polygon.centroid(g: Polygon) -> Point {
+pub fn Polygon.centroid(g: Polygon) -> geo.Point {
     let p = g.xy.view_of()
     let x0 = p[0]
     let y0 = p[1]
@@ -72,20 +74,20 @@ pub fn Polygon.centroid(g: Polygon) -> Point {
         let x2 = x0
         let y2 = y0
         for k in 0..p.len() / 2 {
-            x1 = least(x1, p[2 * k])
-            x2 = greatest(x2, p[2 * k])
-            y1 = least(y1, p[2 * k + 1])
-            y2 = greatest(y2, p[2 * k + 1])
+            x1 = std.num.min(x1, p[2 * k])
+            x2 = std.num.max(x2, p[2 * k])
+            y1 = std.num.min(y1, p[2 * k + 1])
+            y2 = std.num.max(y2, p[2 * k + 1])
         }
-        return Point { x: (x1 + x2) / 2.0, y: (y1 + y2) / 2.0 }
+        return geo.Point { x: (x1 + x2) / 2.0, y: (y1 + y2) / 2.0 }
     }
-    Point { x: x0 + cx / (3.0 * a2), y: y0 + cy / (3.0 * a2) }
+    geo.Point { x: x0 + cx / (3.0 * a2), y: y0 + cy / (3.0 * a2) }
 }
 
-priv fn cross(o: Point, a: Point, b: Point) -> f64 { (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x) }
+priv fn cross(o: geo.Point, a: geo.Point, b: geo.Point) -> f64 { (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x) }
 
 /// Adds `q` to a chain that turns left. Vertices before `keep` stay.
-priv fn chain_push(mut h: Vec<Point>, q: Point, keep: u64) {
+priv fn chain_push(mut h: Vec<geo.Point>, q: geo.Point, keep: u64) {
     while h.len() > keep && cross(h[h.len() - 2], h[h.len() - 1], q) <= 0.0 { h.truncate(h.len() - 1) }
     h.push(q)
 }
@@ -94,9 +96,9 @@ priv fn chain_push(mut h: Vec<Point>, q: Point, keep: u64) {
 pub fn Polygon.hull_area(g: Polygon) -> f64 {
     let p = g.xy.view_of()
     let n = p.len() / 2 - 1
-    let pts: Vec<Point> = Vec.with_capacity(n)
-    for i in 0..n { pts.push(Point { x: p[2 * i], y: p[2 * i + 1] }) }
-    pts.sort_unstable_by { (a: Point, b: Point) -> std.Ordering =>
+    let pts: Vec<geo.Point> = Vec.with_capacity(n)
+    for i in 0..n { pts.push(geo.Point { x: p[2 * i], y: p[2 * i + 1] }) }
+    pts.sort_unstable_by { (a: geo.Point, b: geo.Point) -> std.Ordering =>
         if a.x < b.x || (a.x == b.x && a.y < b.y) {
             .Less
         } else if a.x == b.x && a.y == b.y {
@@ -105,7 +107,7 @@ pub fn Polygon.hull_area(g: Polygon) -> f64 {
             .Greater
         }
     }
-    let h: Vec<Point> = Vec.with_capacity(2 * n)
+    let h: Vec<geo.Point> = Vec.with_capacity(2 * n)
     for q in pts { chain_push(mut h, q, 1) }
     let lower = h.len()
     let i = n - 1

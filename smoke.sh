@@ -15,7 +15,7 @@ say() { echo "$1: $2"; case $2 in FAIL*) bad=1 ;; esac; }
 # A, with F as the unit tests about bad WKB.
 if blood check && blood lint && blood test && blood build smoke.main -o target/smoke &&
 	blood build smoke.main --dev -o target/smoke-dev; then say A "ok: check, lint, test, two builds"; else say A FAIL; exit 1; fi
-if blood test -k WKB geo; then say F "ok: bad WKB gives errors"; else say F FAIL; fi
+if blood test -k WKB; then say F "ok: bad WKB gives errors"; else say F FAIL; fi
 
 # B: signs against GEOS, with exact integers as the judge (parity/signs.py), in shards at the same time.
 c++ -O2 -std=c++17 -ffp-contract=off -DUSE_UNSTABLE_GEOS_CPP_API $(geos-config --cflags) \
