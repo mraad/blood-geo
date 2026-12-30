@@ -65,4 +65,7 @@ The number of instructions of four other workloads is 0.997 to 1.007 times that 
 Edges in one point still take four times as long if there are twice as many. Many lines that *cross* in one point, inside their segments, still need memory for each pair.
 
 The checks, with seed 251231: 0 wrong in 30,937 pairs and 90,009 shapes (`parity/exact.sh`), and 0 mismatches in `parity/run.sh` and `parity/repair.sh`. For 81,500 random pairs, half of them with NaN and infinities (seed 777),
-`relate`, `is_valid` and `repair` give the same bytes as 0.5.1. With 10 vertices, four workloads take 1.002 to 1.007 times as many instructions. Linux and Windows weren't tested.
+`relate`, `is_valid` and `repair` give the same bytes as 0.5.1. With 10 vertices, four workloads take 1.002 to 1.007 times as many instructions.
+
+On Linux, `parity/in-container.sh 100000 251232` passes on an Intel Xeon E5-1620 v3, on an NVIDIA GB10, and in Docker (arm64) on the M4 Max: 0 wrong in 17,751 pairs and 49,688 shapes, and 0 mismatches of `repair`.
+All three have the same counts. Windows wasn't tested.
