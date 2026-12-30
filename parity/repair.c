@@ -127,6 +127,28 @@ static int is_thin(const GEOSGeometry *a, const GEOSGeometry *b) {
     return thin;
 }
 
+/// The distance of two rings without their points that aren't finite: with one of these, GEOS has no distance. -1 if there is none.
+static double distance(const GEOSGeometry *a, const GEOSGeometry *b) {
+    const GEOSGeometry *rings[2] = {a, b};
+    GEOSGeometry *lines[2] = {NULL, NULL};
+    for (int k = 0; k < 2; k++) {
+        const GEOSCoordSequence *s = GEOSGeom_getCoordSeq(rings[k]);
+        unsigned n = 0, m = 0;
+        GEOSCoordSeq_getSize(s, &n);
+        double (*v)[2] = malloc((n + 1) * sizeof *v);
+        for (unsigned i = 0; i < n; i++) {
+            GEOSCoordSeq_getXY(s, i, &v[m][0], &v[m][1]);
+            if (isfinite(v[m][0]) && isfinite(v[m][1])) m++;
+        }
+        if (m > 1) lines[k] = GEOSGeom_createLineString(GEOSCoordSeq_copyFromBuffer(v[0], m, 0, 0));
+        free(v);
+    }
+    double apart = -1;
+    if (!lines[0] || !lines[1] || !GEOSDistance(lines[0], lines[1], &apart)) apart = -1;
+    for (int k = 0; k < 2; k++) if (lines[k]) GEOSGeom_destroy(lines[k]);
+    return apart;
+}
+
 static int on_spike;   // `is_covered` depends on a spike
 
 /// Whether a repair of `g` has to cover the point: the shell winds around it and no hole does, or a hole outside the shell does.
@@ -146,8 +168,8 @@ static int is_covered(const GEOSGeometry *g, double x, double y) {
         GEOSGeometry *a = filled(shell), *b = filled(hole);
         int met = a && b && !GEOSisEmpty(a) ? GEOSIntersects(a, b) : has_area(shell) ? GEOSIntersects(shell, hole) : 1;
         if (met == 0) extra = 1;
-        double apart;
-        if (GEOSDistance(shell, hole, &apart) && apart <= 1e-11 * reach(shell) && (met == 0 || is_thin(a, b))) on_spike = 1;
+        double apart = distance(shell, hole);
+        if (apart >= 0 && apart <= 1e-11 * reach(shell) && (met == 0 || is_thin(a, b))) on_spike = 1;
         GEOSGeom_destroy(a);
         GEOSGeom_destroy(b);
     }

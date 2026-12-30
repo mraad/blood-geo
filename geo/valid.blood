@@ -12,11 +12,13 @@ pub fn Geom.fits(g: Geom, limits: Rect) -> bool {
 @derive(Copy)
 priv struct RingTouch { priv elem: u64, priv at: Point, priv path: u64 }
 
-/// The touches, two for each contact.
-///
-/// With `is_exact` the search has the steps of GEOS, because an error in a later step can replace the answer. A wrong contact, or two
-/// rings that touch in two points, makes GEOS done: from there it takes only the first pair of each chain.
-priv struct Touches { priv list: Vec<RingTouch>, priv is_exact: bool, priv is_done: bool, priv is_wrong: bool }
+/// The touches. A ring is in the list once for each point: many rings can touch in one point, and their pairs would need too much memory.
+priv struct Touches { priv list: Vec<RingTouch>, priv seen: Set<(u64, u64, u64)> }
+
+priv fn add_touch(mut touches: Touches, elem: u64, at: Point, path: u64) {
+    let (x, y) = bits_of(at)
+    if touches.seen.insert((path, x, y)) { touches.list.push(RingTouch { elem, at, path }) }
+}
 
 /// Whether `g` is valid. An empty geometry is valid, and one with a NaN or an infinity isn't.
 pub fn Geom.is_valid(g: Geom) -> bool fails { RelateError } {
@@ -44,7 +46,7 @@ priv fn is_valid_or_throw(g: Geom) -> bool fails { NonFinite, RelateError } {
             }
         }
         if kind == .Point || kind == .Line { continue }
-        let touches = Touches { list: [], is_exact: !g.is_moderate, is_done: false, is_wrong: false }
+        let touches = Touches { list: [], seen: Set.new<(u64, u64, u64)>() }
         if !are_rings_apart(mut touches, g, i)? { return false }
         if kind == .LinearRing { continue }
         let polygons = [k for k in i..g.elems[i].end if g.elems[k].kind == .Polygon]
@@ -99,14 +101,12 @@ priv fn rings_of(g: Geom, i: u64) -> Edges {
 /// meet.
 priv fn are_rings_apart(mut touches: Touches, g: Geom, i: u64) -> bool fails { NonFinite, RelateError } {
     let e = rings_of(g, i)
-    let t = chain_tree(e, !g.is_moderate)
-    for k in 0..t.leaf_count {
-        if !is_chain_right(mut touches, e, t, k, t.nodes.len() - 1)? && !touches.is_exact { return false }
-    }
-    !touches.is_wrong
+    let t = chain_tree(e, false)
+    for k in 0..t.leaf_count { if !is_chain_right(mut touches, e, t, k, t.nodes.len() - 1)? { return false } }
+    true
 }
 
-/// The chain of leaf `c` with those of the later leaves below node `n`. False stops the search for this chain.
+/// The chain of leaf `c` with those of the later leaves below node `n`.
 priv fn is_chain_right(mut touches: Touches, e: Edges, t: Tree, c: u64, n: u64) -> bool
 fails { NonFinite, RelateError } {
     let node = t.nodes[n]
@@ -118,17 +118,13 @@ fails { NonFinite, RelateError } {
     }
     if n <= c { return true }
     let v = e.chains[node.first]
-    are_chains_right(mut touches, e, u.path, u.first, u.last, v.path, v.first, v.last)? && !touches.is_done
+    are_chains_right(mut touches, e, u.path, u.first, u.last, v.path, v.first, v.last)?
 }
 
 priv fn are_chains_right(mut touches: Touches, e: Edges, pu: u64, a0: u64, a1: u64, pv: u64, b0: u64, b1: u64) -> bool
 fails { NonFinite, RelateError } {
     if a1 - a0 == 1 && b1 - b0 == 1 {
-        let is_right = is_contact_right(mut touches, e, Segment { path: pu, at: a0 }, Segment { path: pv, at: b0 })?
-        if is_right || !touches.is_exact { return is_right }
-        touches.is_wrong = true
-        touches.is_done = true
-        return true
+        return is_contact_right(mut touches, e, Segment { path: pu, at: a0 }, Segment { path: pv, at: b0 })?
     }
     if !boxes_meet(e.points[a0], e.points[a1], e.points[b0], e.points[b1]) { return true }
     let am = (a0 + a1) / 2
@@ -156,21 +152,10 @@ priv fn is_contact_right(mut touches: Touches, e: Edges, u: Segment, v: Segment)
     if do_cross(section_at(e, u, q), section_at(e, v, q))? { return false }
     let elem = e.paths[u.path].elem
     if elem == e.paths[v.path].elem {
-        if touches.is_exact { touches.is_done = touches.is_done || is_double(touches.list, u.path, v.path, q) }
-        touches.list.push(RingTouch { elem, at: q, path: u.path })
-        touches.list.push(RingTouch { elem, at: q, path: v.path })
+        add_touch(mut touches, elem, q, u.path)
+        add_touch(mut touches, elem, q, v.path)
     }
     true
-}
-
-/// Whether the rings `u` and `v` also touch in another point than `q`.
-priv fn is_double(touches: Vec<RingTouch>, u: u64, v: u64, q: Point) -> bool {
-    for k in 0..touches.len() / 2 {
-        let a = touches[2 * k].path
-        let b = touches[2 * k + 1].path
-        if (a == u && b == v || a == v && b == u) && !same(touches[2 * k].at, q) { return true }
-    }
-    false
 }
 
 /// Rings and the points where they touch are the nodes of a graph. A cycle in it encloses a part of the interior.

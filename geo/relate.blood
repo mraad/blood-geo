@@ -134,9 +134,12 @@ fails { NonFinite, RelateError } {
 /// Whether the boundary of the areas isn't simply that of the rings: polygons of a collection can overlap.
 priv fn is_union(s: Side) -> bool { s.polygonal_count > 1 && s.is_finite }
 
-/// Whether [[union_vertices]] and [[raise_lone_crossing]] can locate so many points of `g` in `o` that slabs save time.
+/// Whether so many points of `g` can be located in `o` that slabs save time: one for each of many parts, or those of
+/// [[union_vertices]] and [[raise_lone_crossing]].
 priv fn has_many_points(p: Progress, g: Geom, me: Side, o: Geom, other: Side) -> bool {
-    is_union(me) && other.has_areas && needs_self_noding(p) && g.xs.len() >= 200 && o.xs.len() >= 64 && o.is_moderate
+    let are_many_parts = me.is_finite && g.elems.len() >= MANY_PARTS && o.elems.len() >= MANY_PARTS
+    let is_large_union = is_union(me) && needs_self_noding(p) && g.xs.len() >= 200 && o.xs.len() >= 64
+    (are_many_parts || is_large_union) && other.has_areas && o.is_moderate
         && rects_meet(g.elems[0].envelope, o.elems[0].envelope)
 }
 
@@ -278,6 +281,28 @@ priv fn contacts_of(m: Meeting) -> Contacts {
     }
 }
 
+/// The sections of the contacts of A and B, two for each.
+priv struct Found {
+    priv sections: Vec<Section>,
+    /// The segments of A and B with the bits of a point that they touch at, once there are many sections.
+    priv seen: Set<(bool, u64, u64, u64)>,
+}
+
+priv fn nothing_found() -> Found { Found { sections: [], seen: Set.new<(bool, u64, u64, u64)>() } }
+
+/// With fewer sections, equal ones don't matter.
+priv const MANY_SECTIONS: u64 = 256
+
+/// Whether the sections of two segments at `q` are in the list. If n edges of A and m edges of B touch in one point, the list gets n + m
+/// contacts at most, and not all n * m.
+priv fn has_both(mut found: Found, is_u_a: bool, u: Segment, is_v_a: bool, v: Segment, q: Point) -> bool {
+    if found.sections.len() < MANY_SECTIONS { return false }
+    let (x, y) = bits_of(q)
+    let is_u_new = found.seen.insert((is_u_a, u.at, x, y))
+    let is_v_new = found.seen.insert((is_v_a, v.at, x, y))
+    !is_u_new && !is_v_new
+}
+
 /// Which chain: that of A or B, and its index.
 @derive(Copy)
 priv struct ChainOf { priv is_a: bool, priv index: u64 }
@@ -285,7 +310,7 @@ priv struct ChainOf { priv is_a: bool, priv index: u64 }
 priv fn edges_with(s: Engine, is_a: bool) -> view Edges { if is_a { s.xa.edges } else { s.xb.edges } }
 
 /// Two segments of A and B that cross in their interiors.
-priv fn cross_segments_of_both(mut p: Progress, mut found: Vec<Section>, s: Engine, is_u_a: bool, u: Segment, is_v_a: bool, v: Segment)
+priv fn cross_segments_of_both(mut p: Progress, mut found: Found, s: Engine, is_u_a: bool, u: Segment, is_v_a: bool, v: Segment)
 fails { RelateError } {
     // Any contact is enough for the predicates that need no nodes.
     if !needs_self_noding(p) { return raise(mut p, true, .Interior, .Interior, 0)? }
@@ -293,14 +318,14 @@ fails { RelateError } {
     let o: view Edges = edges_with(s, is_v_a)
     if e.paths[u.path].is_area && o.paths[v.path].is_area { raise(mut p, true, .Interior, .Interior, 2)? }
     let at = crossing_spot(e.points[u.at], e.points[u.at + 1], o.points[v.at], o.points[v.at + 1])
-    found.push(section_at_crossing(e, u, at, o.points[v.at], o.points[v.at + 1]))
-    found.push(section_at_crossing(o, v, at, e.points[u.at], e.points[u.at + 1]))
+    found.sections.push(section_at_crossing(e, u, at, o.points[v.at], o.points[v.at + 1]))
+    found.sections.push(section_at_crossing(o, v, at, e.points[u.at], e.points[u.at + 1]))
     // This can end the search early. [[raise_nodes]] does the same for all nodes.
     if quick_location(s.ga, s.a, at) is .Some(la) && quick_location(s.gb, s.b, at) is .Some(lb) { raise(mut p, true, la, lb, 0)? }
 }
 
 /// The contact of two segments. Each contact point gives a section of both lines.
-priv fn meet_segments(mut p: Progress, mut found: Vec<Section>, s: Engine, is_u_a: bool, u: Segment, is_v_a: bool, v: Segment)
+priv fn meet_segments(mut p: Progress, mut found: Found, s: Engine, is_u_a: bool, u: Segment, is_v_a: bool, v: Segment)
 fails { NonFinite, RelateError } {
     let p1 = edges_with(s, is_u_a).points[u.at]
     let p2 = edges_with(s, is_u_a).points[u.at + 1]
@@ -320,8 +345,10 @@ fails { NonFinite, RelateError } {
         let polygonal_y = y.polygonal
         let is_crossing = x.side != y.side && x.is_area && y.is_area
             && ((!x.is_vertex && !y.is_vertex) || do_cross(x, y)?)
-        found.push(move x)
-        found.push(move y)
+        if !is_finite || !has_both(mut found, is_u_a, u, is_v_a, v, q) {
+            found.sections.push(move x)
+            found.sections.push(move y)
+        }
         if is_u_a == is_v_a { continue }
         if is_crossing { raise(mut p, true, .Interior, .Interior, 2)? }
         let la = locate(s.ga, s.a, q, true, polygonal_x)?.location
@@ -333,7 +360,7 @@ fails { NonFinite, RelateError } {
 /// The contacts of the parts `a0..=a1` and `b0..=b1` of two chains.
 priv fn meet_chains(
     mut p: Progress,
-    mut found: Vec<Section>,
+    mut found: Found,
     s: Engine,
     u: ChainOf,
     a0: u64,
@@ -366,7 +393,7 @@ priv fn meet_chains(
 
 /// Compares chain `u` with the chains in the tree below node `n`, but only with leaves from `from` on. The first items of the
 /// tree are the chains of A, and the rest are those of B. False if the answer is known.
-priv fn query_chains(mut p: Progress, mut found: Vec<Section>, s: Engine, t: Tree, u: ChainOf, from: u64, n: u64) -> bool
+priv fn query_chains(mut p: Progress, mut found: Found, s: Engine, t: Tree, u: ChainOf, from: u64, n: u64) -> bool
 fails { NonFinite, RelateError } {
     let c = edges_with(s, u.is_a).chains[u.index]
     let node = t.nodes[n]
@@ -560,17 +587,22 @@ priv fn add_self_touches(mut group: Vec<Section>, g: Geom, x: Index, box: Rect, 
         near[n] = u
         n += 1
     }
+    // Each segment gives one section, also if it touches many others.
+    let is_added = Vec.filled<bool>(n, false)
     for i in 0..n {
         let u = near[i].segment
         for j in i + 1..n {
+            if is_added[i] && is_added[j] { continue }
             let v = near[j].segment
             if near[i].chain == near[j].chain { continue }
             let c = contacts(e.points[u.at], e.points[u.at + 1], e.points[v.at], e.points[v.at + 1])?
             if c.is_proper || !(owns(e, u, p) && owns(e, v, p)) { continue }
             for k in 0..c.count {
                 if !same(p, c.points[k]) { continue }
-                group.push(section_at(e, u, p))
-                group.push(section_at(e, v, p))
+                if !is_added[i] { group.push(section_at(e, u, p)) }
+                if !is_added[j] { group.push(section_at(e, v, p)) }
+                is_added[i] = true
+                is_added[j] = true
             }
         }
     }
@@ -657,7 +689,7 @@ fails { NonFinite, RelateError } {
 
 /// Takes all chains of both geometries in the order of GEOS.
 priv fn meet_in_order(mut p: Progress, s: Engine) fails { NonFinite, RelateError } {
-    let found: Vec<Section> = []
+    let found = nothing_found()
     let na = s.xa.edges.chains.len()
     let nb = s.xb.edges.chains.len()
     let envelopes: Vec<Rect> = Vec.with_capacity(na + nb)
@@ -671,7 +703,7 @@ priv fn meet_in_order(mut p: Progress, s: Engine) fails { NonFinite, RelateError
         // GEOS goes on with the next chain after a hit. An infinite point can then still give an error.
         if p.known.is_some() && s.a.is_finite { return }
     }
-    if p.known is .None { raise_nodes(mut p, found, s, false)? }
+    if p.known is .None { raise_nodes(mut p, found.sections, s, false)? }
 }
 
 /// Compares the chains of B with the tree of A. Nodes of one geometry count only where the other one has a node too. The rest is
@@ -689,7 +721,7 @@ priv fn meet_by_tree(
 ) fails { NonFinite, RelateError } {
     let nb = xb.edges.chains.len()
     if xa.tree.nodes.is_empty() || nb == 0 { return }
-    let found: Vec<Section> = []
+    let found = nothing_found()
     let s = Engine { ga, gb, a, b, xa, xb, box }
     for i in 0..nb {
         let u = ChainOf { is_a: false, index: i }
@@ -699,11 +731,11 @@ priv fn meet_by_tree(
     if p.known.is_some() { return }
     if is_noded {
         xb.tree = chain_tree(xb.edges, false)
-        self_crossings(mut found, ga, xa, box)?
-        self_crossings(mut found, gb, xb, box)?
-        if !found.is_empty() { xb.vertices = vertex_table(xb.edges) }
+        self_crossings(mut found.sections, ga, xa, box)?
+        self_crossings(mut found.sections, gb, xb, box)?
+        if !found.sections.is_empty() { xb.vertices = vertex_table(xb.edges) }
     }
-    raise_nodes(mut p, found, Engine { ga, gb, a, b, xa, xb, box }, is_noded)?
+    raise_nodes(mut p, found.sections, Engine { ga, gb, a, b, xa, xb, box }, is_noded)?
 }
 
 /// The answer that follows from the operation, the envelopes and the dimensions, without a matrix.
