@@ -268,17 +268,12 @@ priv fn block_parity(q: Point, xs: [f64], ys: [f64]) -> Option<bool> {
 
 /// Location in element `i`, a polygon.
 priv fn locate_in_polygon(g: Geom, rays: Option<Slabs>, i: u64, q: Point) -> Location fails { NonFinite } {
+    if rays is .Some(t) { return locate_by_height(g, t, i, q)? }
     if g.elems[i].is_empty || !rect_has(g.elems[i].envelope, q) { return .Exterior }
     let shell = g.elems[i].first_ring
     for r in shell..shell + g.elems[i].ring_count {
         let ring = g.rings[r]
         if r > shell && !rect_has(ring.envelope, q) { continue }
-        if rays is .Some(t) {
-            let l = locate_in_slab(g, t, r, q)?
-            if l == .Boundary { return .Boundary }
-            if (l == .Interior) == (r > shell) { return .Exterior }
-            continue
-        }
         let past = ring.first + ring.count
         let xs = g.xs[ring.first..past]
         let ys = g.ys[ring.first..past]
@@ -292,10 +287,11 @@ priv fn locate_in_polygon(g: Geom, rays: Option<Slabs>, i: u64, q: Point) -> Loc
 
 /// Location in element `i`, a polygon or a multipolygon. The first member that has the point wins.
 priv fn locate_in_polygonal(g: Geom, rays: Option<Slabs>, i: u64, q: Point) -> Location fails { NonFinite } {
-    if g.elems[i].kind == .Polygon { return locate_in_polygon(g, rays, i, q)? }
+    if rays is .Some(t) { return locate_by_height(g, t, i, q)? }
+    if g.elems[i].kind == .Polygon { return locate_in_polygon(g, .None, i, q)? }
     if !rect_has(g.elems[i].envelope, q) { return .Exterior }
     for k in i + 1..g.elems[i].end {
-        let l = locate_in_polygon(g, rays, k, q)?
+        let l = locate_in_polygon(g, .None, k, q)?
         if l != .Exterior { return l }
     }
     .Exterior
@@ -388,8 +384,13 @@ priv fn locate_on_shared_edges(g: Geom, s: Side, q: Spot) -> Location fails { No
 priv fn locate_on_polygons(g: Geom, s: Side, q: Point, own: Option<u64>) -> Location
 fails { NonFinite, RelateError } {
     let on_edge: u64 = 0
-    for i in 0..g.elems.len() {
-        if g.elems[i].is_empty || !is_polygonal(g, i) { continue }
+    let next: u64 = 0
+    while next < g.elems.len() {
+        let i = next
+        let is_area = g.elems[i].kind == .Polygon || g.elems[i].kind == .MultiPolygon
+        // The members of a multipolygon are located with it.
+        next = if is_area { g.elems[i].end } else { i + 1 }
+        if g.elems[i].is_empty || !is_area { continue }
         let l: Location = if own == .Some(i) { .Boundary } else { locate_in_polygonal(g, s.rays, i, q)? }
         if l == .Interior { return .Interior }
         if l == .Boundary { on_edge += 1 }

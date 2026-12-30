@@ -71,6 +71,37 @@ test "the parts of a multipolygon are joined" {
     assert g.elems[0].kind == .Polygon && g.equals(shape(.Polygon, [box_ring(0.0, 0.0, 3.0, 2.0)])?)?
 }
 
+test "a bow tie at the deepest level is repaired" {
+    let b = Builder.new()
+    for _ in 0..MAX_DEPTH - 1 { b.begin(.Collection)? }
+    add(mut b, .Polygon, [bow_tie()])?
+    for _ in 0..MAX_DEPTH - 1 { b.end()? }
+    let g = Builder.finish(move b)?.repair()?
+    assert g.is_valid()? && g.elems.len() == MAX_DEPTH + 2
+}
+
+test "of many parts, only the wrong one changes" {
+    // Each box has a hole with a box in it, so there are rings around most parts.
+    let b = Builder.new()
+    b.begin(.MultiPolygon)?
+    for i in 0..40u64 {
+        let x = (i % 8 * 10).to_f64()
+        let y = (i / 8 * 10).to_f64()
+        add(mut b, .Polygon, [box_ring(x, y, x + 9.0, y + 9.0), box_ring(x + 1.0, y + 1.0, x + 8.0, y + 8.0)])?
+        add(mut b, .Polygon, [box_ring(x + 3.0, y + 3.0, x + 6.0, y + 6.0)])?
+    }
+    add(mut b, .Polygon, [[100.0, 0.0, 102.0, 2.0, 102.0, 0.0, 100.0, 2.0, 100.0, 0.0]])?
+    b.end()?
+    let g = Builder.finish(move b)?.repair()?
+    assert g.is_valid()? && g.elems.len() == 83
+    for i in 0..40u64 {
+        let x = (i % 8 * 10).to_f64()
+        let y = (i / 8 * 10).to_f64()
+        assert g.contains(shape(.Point, [[x + 0.5, y + 4.0]])?)? && g.contains(shape(.Point, [[x + 4.0, y + 4.0]])?)?
+        assert g.disjoint(shape(.Point, [[x + 2.0, y + 4.0]])?)?
+    }
+}
+
 test "extreme numbers are refused" {
     let g = shape(.Polygon, [[0.0, 0.0, 1e155, 1e155, 1e155, 0.0, 0.0, 1e155, 0.0, 0.0]])?
     assert (try g.repair()) is .Err(.OutOfRange)

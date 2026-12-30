@@ -39,7 +39,7 @@ b.end()?
 let parcel = geo.Builder.finish(move b)?
 ```
 
-Collections nest: call `begin` for a member before the `end` of its container. Invalid geometries, such as a bow tie, are accepted.
+Collections nest, up to 64 levels: call `begin` for a member before the `end` of its container. Invalid geometries, such as a bow tie, are accepted.
 They have no exact answer, and get that of the method of JTS and GEOS.
 
 ## Ask a question
@@ -174,7 +174,7 @@ For `relate` of two polygons, most cells are soon at their highest value. A late
 There is no graph of the whole geometry, so invalid input doesn't stop it.
 
 `Geom.prepare` keeps the work for one geometry: its chains and their tree, a table of its vertices, and its polygon edges sorted into
-slabs by height. A ray then looks only at the edges at its height.
+slabs by height. A ray then looks only at the edges at its height, also if the geometry has thousands of parts.
 
 `repair` cuts all edges where they meet, and sorts the edges around each point. A walk over the faces between the edges keeps count of how
 often each ring goes around a face. That count tells which faces are in the area, and their edges make the new rings.

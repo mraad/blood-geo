@@ -1,0 +1,63 @@
+/// Small fixed cases for `Polygon`.
+namespace smoke
+
+priv fn wkb(xy: [f64]) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(1)
+    b.push_u32_le(3)
+    b.push_u32_le(1)
+    b.push_u32_le((xy.len() / 2).to_u32())
+    for v in xy { b.push_u64_le(v.to_bits()) }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv fn refusal(b: [u8]) -> Option<geo.Error> {
+    match try Polygon.from_wkb(b) {
+        .Ok(_) => .None,
+        .Err(e) => .Some(e),
+    }
+}
+
+test "a square has its area, centroid, hull and inside" {
+    let g = Polygon.from_wkb(wkb([0.0, 0.0, 2.0, 0.0, 2.0, 2.0, 0.0, 2.0, 0.0, 0.0]).view_of())?
+    assert g.area() == 4.0
+    assert g.hull_area() == 4.0
+    let c = g.centroid()
+    assert c.x == 1.0 && c.y == 1.0
+    assert g.contains(0.5, 1.5)
+    assert !g.contains(2.5, 1.5)
+}
+
+test "the hull of an L covers its notch" {
+    let g = Polygon.from_wkb(wkb([0.0, 0.0, 2.0, 0.0, 2.0, 1.0, 1.0, 1.0, 1.0, 2.0, 0.0, 2.0, 0.0, 0.0]).view_of())?
+    assert g.area() == 3.0
+    assert g.hull_area() == 3.5
+}
+
+test "a flat ring has a centroid and no hull area" {
+    let g = Polygon.from_wkb(wkb([0.0, 0.0, 2.0, 2.0, 4.0, 4.0, 0.0, 0.0]).view_of())?
+    assert g.hull_area() == 0.0
+    let c = g.centroid()
+    assert c.x == 2.0 && c.y == 2.0
+    let same_point = Polygon.from_wkb(wkb([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]).view_of())?
+    assert same_point.hull_area() == 0.0
+}
+
+test "WKB cut at any byte is an error, never a trap" {
+    let b = wkb([0.0, 0.0, 2.0, 0.0, 2.0, 2.0, 0.0, 0.0])
+    for n in 0..b.len() { assert refusal(b.view_of()[0..n]) == .Some(.BadLength) }
+}
+
+test "WKB with a wrong count, type, end or value is an error" {
+    let huge = wkb([0.0, 0.0, 2.0, 0.0, 2.0, 2.0, 0.0, 0.0])
+    for i in 9..13u64 { huge[i] = 255 }
+    assert refusal(huge.view_of()) == .Some(.BadLength)
+    assert refusal(wkb([]).view_of()) == .Some(.NotClosed)
+    assert refusal(wkb([0.0, 0.0, 1.0, 0.0, 0.0, 0.0]).view_of()) == .Some(.NotClosed)
+    assert refusal(wkb([0.0, 0.0, 2.0, 0.0, 2.0, 2.0, 0.0, 1.0]).view_of()) == .Some(.NotClosed)
+    assert refusal(wkb([0.0, 0.0, 2.0, std.f64.NAN, 2.0, 2.0, 0.0, 0.0]).view_of()) == .Some(.NotFinite)
+    assert refusal(wkb([0.0, 0.0, 2.0, std.f64.INFINITY, 2.0, 2.0, 0.0, 0.0]).view_of()) == .Some(.NotFinite)
+    let big_endian = wkb([0.0, 0.0, 2.0, 0.0, 2.0, 2.0, 0.0, 0.0])
+    big_endian[0] = 0
+    assert refusal(big_endian.view_of()) == .Some(.NotSupported)
+}

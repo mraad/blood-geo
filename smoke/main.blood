@@ -39,19 +39,19 @@ priv fn bench(imp: str, op: str, n: u64, reps: u64, f: () -> f64 fails E) needs 
     std.sys.Stdio.write_out("$imp,$op,$n,$med,$low,$sum\n")?
 }
 
-priv fn load(polys: [u8], recs: [Rec]) -> Vec<geo.Polygon> fails { geo.Error } {
-    let out: Vec<geo.Polygon> = Vec.with_capacity(recs.len())
-    for r in recs { out.push(geo.Polygon.from_wkb(polys[r.at..r.at + r.len])?) }
+priv fn load(polys: [u8], recs: [Rec]) -> Vec<Polygon> fails { geo.Error } {
+    let out: Vec<Polygon> = Vec.with_capacity(recs.len())
+    for r in recs { out.push(Polygon.from_wkb(polys[r.at..r.at + r.len])?) }
     out
 }
 
 priv fn load_points(b: [u8]) -> Vec<geo.Point> fails { geo.Error, BadInput } {
     let out: Vec<geo.Point> = []
-    for r in records(b)? { out.push(geo.Point.from_wkb(b[r.at..r.at + r.len])?) }
+    for r in records(b)? { out.push(point_from_wkb(b[r.at..r.at + r.len])?) }
     out
 }
 
-priv fn count_inside(g: geo.Polygon, pts: [geo.Point]) -> u64 {
+priv fn count_inside(g: Polygon, pts: [geo.Point]) -> u64 {
     let k: u64 = 0
     for p in pts { if g.contains(p.x, p.y) { k += 1 } }
     k

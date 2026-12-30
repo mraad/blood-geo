@@ -177,6 +177,52 @@ test "a long ring gives the same places with and without vectors" {
     assert counts[0] > 300 && counts[1] >= 1 && counts[2] > 300
 }
 
+test "a prepared shape with many parts gives the same places as without its index" {
+    // Boxes with a hole, on a grid, and boxes in these holes. The last ones are invalid: a hole outside its shell, two boxes that overlap, and a
+    // hole in a hole.
+    let many = Builder.new()
+    many.begin(.MultiPolygon)?
+    for i in 0..30u64 {
+        let x = (i % 6 * 4).to_f64()
+        let y = (i / 6 * 4).to_f64()
+        add(mut many, .Polygon, [box_ring(x, y, x + 3.0, y + 3.0), box_ring(x + 0.5, y + 0.5, x + 2.5, y + 2.5)])?
+        if i % 2 == 0 { add(mut many, .Polygon, [box_ring(x + 1.0, y + 1.0, x + 2.0, y + 2.0)])? }
+        if i % 7 == 0 { add(mut many, .Polygon, [])? }
+    }
+    add(mut many, .Polygon, [box_ring(0.0, 20.0, 1.0, 21.0), box_ring(3.0, 20.0, 5.0, 21.0)])?
+    add(mut many, .Polygon, [box_ring(8.0, 20.0, 10.0, 22.0)])?
+    add(mut many, .Polygon, [box_ring(9.0, 21.0, 11.0, 23.0)])?
+    add(mut many, .Polygon, [box_ring(12.0, 20.0, 18.0, 23.0), box_ring(13.0, 20.5, 17.0, 22.5), box_ring(14.0, 21.0, 16.0, 22.0)])?
+    many.end()?
+    let holed: Vec<Vec<f64>> = [box_ring(-1.0, -1.0, 25.0, 25.0)]
+    for i in 0..36u64 {
+        let x = (i % 6 * 4).to_f64()
+        let y = (i / 6 * 4).to_f64()
+        holed.push(box_ring(x, y, x + 3.0, y + 3.0))
+    }
+    let both = Builder.new()
+    both.begin(.Collection)?
+    add(mut both, .Polygon, [box_ring(0.0, 0.0, 5.0, 5.0), box_ring(1.0, 1.0, 4.0, 4.0)])?
+    add(mut both, .Point, [[20.0, 20.0]])?
+    add(mut both, .Polygon, [box_ring(5.0, 0.0, 9.0, 5.0)])?
+    both.end()?
+    for g in [Builder.finish(move many)?, shape(.Polygon, holed)?, Builder.finish(move both)?] {
+        let p = Geom.prepare(g.clone())
+        assert p.side.rays.is_some()
+        let plain = side_of(g, true)
+        let counts: [u64; 3] = [0, 0, 0]
+        for i in 0..110 {
+            for j in 0..110 {
+                let q = Point { x: 0.25 * i.to_f64() - 1.5, y: 0.25 * j.to_f64() - 1.5 }
+                let l = locate_on_polygons(g, plain, q, .None)?
+                assert locate_on_polygons(g, p.side, q, .None)? == l
+                counts[index_of(l)] += 1
+            }
+        }
+        assert counts[0] > 100 && counts[1] > 100 && counts[2] > 100
+    }
+}
+
 test "contains_point is contains, also for a line, a collection and values out of the usual range" {
     let line = Geom.prepare(shape(.Line, [[0.0, 0.0, 4.0, 4.0]])?)
     assert line.contains_point(1.0, 1.0)? && !line.contains_point(0.0, 0.0)? && !line.contains_point(1.0, 2.0)?

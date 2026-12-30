@@ -1,7 +1,7 @@
 /// `geo`: 2D geometry in pure Blood. No host access and no C code.
 Package {
     name: "geo"
-    version: "0.4.0"
+    version: "0.5.0"
     caps: []
     test_caps: [.Scheduler]
 }
