@@ -2,5 +2,6 @@
 Package {
     name: "pip"
     entry: "pip.main"
+    ffi: Ffi {} // std.os.fchmod on the staged result
     deps: [Dep { name: "geo", caps: [.Scheduler] }]
 }

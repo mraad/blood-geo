@@ -39,6 +39,9 @@ with tempfile.TemporaryDirectory(dir='target') as folder:
     for file in (points, zones):
         assert file.read_bytes() == (sample/file.name).read_bytes()
     out = root/'out.csv'
+    run(out, 0)
+    assert out.stat().st_mode & 0o777 == 0o600
+    out.chmod(0o640)
     out.write_bytes(b'previous')
     header, row = points.read_bytes().splitlines(keepends=True)[:2]
     for bad in (b'', row, b'id,name,wkb\n'+row, header+b'"a,b"'+row[1:],
@@ -50,7 +53,12 @@ with tempfile.TemporaryDirectory(dir='target') as folder:
     assert b'line 65538' in run(out)
     assert out.read_bytes() == b'previous'
     points.write_bytes(header + row*65537)
-    run(out, 0)
+    mask = os.umask(0o077)
+    try:
+        run(out, 0)
+    finally:
+        os.umask(mask)
+    assert out.stat().st_mode & 0o777 == 0o640
     assert out.read_bytes() == b'point,zones,zone\n'+b'1,1,1\n'*65537
 PY
 rm -rf target/git-package

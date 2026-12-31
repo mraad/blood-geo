@@ -240,7 +240,9 @@ A zone line allows twice the WKB size for hex plus 4,096 bytes. A point line all
 including its 42 hex digits. Points are processed in batches of 65,536 and results keep input order.
 
 Choose a separate result file. The program refuses links to either input and all symbolic link outputs.
-It replaces a regular output file only after every batch succeeds. On a bad row, check the reported file
+A new result is private (0600). Replacement keeps the existing POSIX permission bits.
+For example, a result set to 0640 stays group-readable even under a 0077 umask.
+The program sets the mode on the staged file after all batches succeed, before renaming it. On a bad row, check the reported file
 and line number, fix the row and rerun. A failed batch leaves the previous result intact.
 
 ## Threads
