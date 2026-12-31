@@ -1,0 +1,188 @@
+namespace smoke
+
+priv fn real(data: [u8], reps: u64) needs { std.sys.Stdio, Geos }
+fails { std.sys.IoError, geo.Error, geo.RelateError, geo_core.GeoError, BadInput, GeosFailed } {
+    let recs = records(data)?
+    let n = recs.len()
+    if n != 96 { fail BadInput { at: n } }
+    let .Some(ctx) = Geos.init() else { fail GeosFailed { call: 0 } }
+    defer Geos.finish(ctx)
+    let gs = geos_load(ctx, data, recs)?
+    defer geos_free(ctx, gs)
+    let zones: Vec<geo.Geom> = []
+    let upper: Vec<geo_geometry.Geometry> = []
+    let points: Vec<geo.Geom> = []
+    let probes: Vec<geo_geometry.Geometry> = []
+    let qs: Vec<Geom> = []
+    defer geos_free(ctx, qs)
+    for i in 0..n {
+        let r = recs[i]
+        let g = geo.Geom.from_wkb(data[r.at..r.at + r.len])?
+        if !g.is_valid()? { fail BadInput { at: i } }
+        let xy = [geo_core.Coord2D { x: g.xs()[j], y: g.ys()[j] } for j in 0..g.xs().len()]
+        let a = geo_geometry.Geometry.polygon_2d(xy, [])?
+        let box = g.elems()[0].envelope
+        for j in 0..17u64 {
+            let x = box.x0 + (box.x1 - box.x0) * (if j == 16 { 1.25 } else { ((j % 4).to_f64() + 0.5) / 4.0 })
+            let y = box.y0 + (box.y1 - box.y0) * (if j == 16 { 0.5 } else { ((j / 4).to_f64() + 0.5) / 4.0 })
+            let p = geo_geometry.Geometry.point(x, y)?
+            let b = geo.Builder.new()
+            b.begin(.Point)?
+            b.ring()?
+            b.vertex(x, y)?
+            b.end()?
+            let q = geo.Builder.finish(move b)?
+            let .Some(pt) = Geos.from_wkb(ctx, q.to_wkb()?.view_of()) else { fail BadInput { at: i } }
+            qs.push(pt)
+            if j == 16 {
+                let d = 0.0
+                let .Some(v) = g.distance(q)? else { fail BadInput { at: i } }
+                if Geos.distance(ctx, gs[i], pt, mut d) != 1 || (v - d).abs() > 1e-10 ||
+                    (geo_geometry.planar_distance(a, p)? - d).abs() > 1e-10 { fail BadInput { at: i } }
+            } else {
+                let hit = Geos.intersects(ctx, pt, gs[i])
+                if (hit != 0 && hit != 1) || q.intersects(g)? != (hit == 1) ||
+                    geo_geometry.intersects(p, a) != (hit == 1) { fail BadInput { at: i } }
+            }
+            probes.push(move p)
+            points.push(move q)
+        }
+        let area = geos_area(ctx, gs[i])?
+        let .Some(c) = Geos.centroid(ctx, gs[i]) else { fail BadInput { at: i } }
+        defer Geos.destroy(ctx, c)
+        let x = 0.0
+        let y = 0.0
+        let .Some(v) = g.centroid()? else { fail BadInput { at: i } }
+        let .Some(u) = geo_geometry.centroid(a) else { fail BadInput { at: i } }
+        if Geos.get_x(ctx, c, mut x) != 1 || Geos.get_y(ctx, c, mut y) != 1 ||
+            (g.area()? - area).abs() > 1e-10 || (geo_geometry.planar_area(a) - area).abs() > 1e-10 ||
+            (x - v.x).abs() > 1e-10 || (y - v.y).abs() > 1e-10 ||
+            (x - u.x).abs() > 1e-10 || (y - u.y).abs() > 1e-10 { fail BadInput { at: i } }
+        let .Some(h) = Geos.hull(ctx, gs[i]) else { fail BadInput { at: i } }
+        defer Geos.destroy(ctx, h)
+        let .Some(t) = Geos.from_wkb(ctx, g.convex_hull()?.to_wkb()?.view_of()) else { fail BadInput { at: i } }
+        defer Geos.destroy(ctx, t)
+        if Geos.equals(ctx, h, t) != 1 ||
+            (geo_geometry.planar_area(geo_geometry.convex_hull(a)?) - geos_area(ctx, h)?).abs() > 1e-10 { fail BadInput { at: i } }
+        let a1 = g.area()?
+        let x1 = v.x
+        let y1 = v.y
+        std.sys.Stdio.write_out("verify,$i,$a1,$x1,$y1\n")?
+        zones.push(move g)
+        upper.push(move a)
+    }
+    bench("blood-geo", "area", n, reps) {
+        let sum = 0.0
+        for i in 0..n {
+            sum += zones[i].area()?
+        }
+        sum
+    }?
+    bench("BloodGeo", "area", n, reps) {
+        let sum = 0.0
+        for i in 0..n {
+            sum += geo_geometry.planar_area(upper[i])
+        }
+        sum
+    }?
+    bench("GEOS", "area", n, reps) {
+        let sum = 0.0
+        for i in 0..n {
+            sum += geos_area(ctx, gs[i])?
+        }
+        sum
+    }?
+    bench("blood-geo", "centroid", n, reps) {
+        let sum = 0.0
+        for i in 0..n {
+            let .Some(c) = zones[i].centroid()? else { fail BadInput { at: i } }; sum += c.x + c.y
+        }
+        sum
+    }?
+    bench("BloodGeo", "centroid", n, reps) {
+        let sum = 0.0
+        for i in 0..n {
+            let .Some(c) = geo_geometry.centroid(upper[i]) else { fail BadInput { at: i } }; sum += c.x + c.y
+        }
+        sum
+    }?
+    bench("GEOS", "centroid", n, reps) {
+        let sum = 0.0
+        for i in 0..n {
+            let .Some(c) = Geos.centroid(ctx, gs[i]) else { fail BadInput { at: i } }
+            defer Geos.destroy(ctx, c)
+            let x = 0.0
+            let y = 0.0
+            if Geos.get_x(ctx, c, mut x) != 1 || Geos.get_y(ctx, c, mut y) != 1 { fail BadInput { at: i } }
+            sum += x + y
+        }
+        sum
+    }?
+    bench("blood-geo", "hull", n, reps) {
+        let sum = 0.0
+        for i in 0..n {
+            sum += zones[i].convex_hull()?.xs().len().to_f64()
+        }
+        sum
+    }?
+    bench("BloodGeo", "hull", n, reps) {
+        let sum = 0.0
+        for i in 0..n {
+            let .Polygon(h) = geo_geometry.convex_hull(upper[i])? else { fail BadInput { at: i } }; sum += h.exterior.coords.len().to_f64()
+        }
+        sum
+    }?
+    bench("GEOS", "hull", n, reps) {
+        let sum = 0.0
+        for i in 0..n {
+            let .Some(h) = Geos.hull(ctx, gs[i]) else { fail BadInput { at: i } }
+            defer Geos.destroy(ctx, h)
+            sum += Geos.count(ctx, h).to_f64()
+        }
+        sum
+    }?
+    bench("blood-geo", "points", n, reps) {
+        let sum = 0.0
+        for i in 0..n {
+            for j in 17 * i..17 * i + 16 { if points[j].intersects(zones[i])? { sum += 1.0 } }
+        }
+        sum
+    }?
+    bench("BloodGeo", "points", n, reps) {
+        let sum = 0.0
+        for i in 0..n {
+            for j in 17 * i..17 * i + 16 { if geo_geometry.intersects(probes[j], upper[i]) { sum += 1.0 } }
+        }
+        sum
+    }?
+    bench("GEOS", "points", n, reps) {
+        let sum = 0.0
+        for i in 0..n {
+            for j in 17 * i..17 * i + 16 { if Geos.intersects(ctx, qs[j], gs[i]) == 1 { sum += 1.0 } }
+        }
+        sum
+    }?
+    bench("blood-geo", "distance", n, reps) {
+        let sum = 0.0
+        for i in 0..n {
+            let .Some(d) = zones[i].distance(points[17 * i + 16])? else { fail BadInput { at: i } }; sum += d
+        }
+        sum
+    }?
+    bench("BloodGeo", "distance", n, reps) {
+        let sum = 0.0
+        for i in 0..n {
+            sum += geo_geometry.planar_distance(upper[i], probes[17 * i + 16])?
+        }
+        sum
+    }?
+    bench("GEOS", "distance", n, reps) {
+        let sum = 0.0
+        for i in 0..n {
+            let d = 0.0
+            if Geos.distance(ctx, gs[i], qs[17 * i + 16], mut d) != 1 { fail BadInput { at: i } }
+            sum += d
+        }
+        sum
+    }?
+}

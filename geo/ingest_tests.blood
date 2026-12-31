@@ -1,0 +1,69 @@
+namespace geo
+
+priv fn input_policy() -> IngestPolicy {
+    IngestPolicy.strict(WkbLimits { max_bytes: 1024, max_elements: 8, max_rings: 8, max_vertices: 32, max_depth: 3 })
+}
+
+test "ingest separates rejected, quarantined, audited and repaired records" {
+    let p = input_policy()
+    let raw = shape(.Polygon, [bow_tie()])?.to_wkb()?
+    let bad = ingest_wkb(raw.view_of(), p)
+    assert bad.status == .Rejected && bad.issue is .Some(.SelfIntersection { ring: 0 })
+    assert bad.geometry is .None && bad.error == .Some(.InvalidTopology)
+    p.mode = .Quarantine
+    let q = ingest_wkb(raw.view_of(), p)
+    assert q.status == .Quarantined && q.geometry is .None && q.issue == bad.issue
+    assert ingest_wkb(raw.view_of()[..4], p).status == .Quarantined
+    p.mode = .Audit
+    let audit = ingest_wkb(raw.view_of(), p)
+    assert audit.status == .Audited && audit.geometry is .None && audit.issue == bad.issue
+    p.mode = .Repair
+    let fixed = ingest_wkb(raw.view_of(), p)
+    assert fixed.status == .Repaired && fixed.issue == bad.issue && fixed.error == .None
+    let .Some(g) = fixed.geometry else { assert false; return }
+    assert g.is_valid()? && g.area()? == 2.0
+    p.limits.max_vertices = 4
+    assert ingest_wkb(raw.view_of(), p).error == .Some(.Decode(.LimitExceeded))
+}
+
+test "ingest protects hard bounds and finite coordinates before repair" {
+    let p = input_policy()
+    p.mode = .Repair
+    let bytes = std.bytes.Bytes.new()
+    point_wkb(mut bytes, std.f64.INFINITY, 1.0)
+    assert ingest_wkb(bytes.view_of(), p).error == .Some(.NonFinite)
+    let raw = shape(.Point, [[1.0, 2.0]])?.to_wkb()?
+    p.bounds = .Some(Rect { x0: 0.0, y0: 0.0, x1: 1.0, y1: 2.0 })
+    assert ingest_wkb(raw.view_of(), p).status == .Accepted
+    p.bounds = .Some(Rect { x0: 0.0, y0: 0.0, x1: 1.0, y1: 1.0 })
+    assert ingest_wkb(raw.view_of(), p).error == .Some(.OutsideBounds)
+    p.bounds = .Some(Rect.empty())
+    assert ingest_wkb(raw.view_of(), p).error == .Some(.BadPolicy)
+}
+
+test "ingest warns on clearance without moving valid geometry" {
+    let p = input_policy()
+    let raw = shape(.Line, [[0.0, 0.0, 4.0, 0.0, 2.0, 0.125]])?.to_wkb()?
+    p.clearance = 0.125
+    assert ingest_wkb(raw.view_of(), p).incomplete
+    p.max_checks = 6
+    let r = ingest_wkb(raw.view_of(), p)
+    assert r.near && !r.incomplete && r.status == .Accepted
+    let .Some(g) = r.geometry else { assert false; return }
+    assert g.to_wkb()?.view_of() == raw.view_of()
+    p.clearance = 0.124
+    assert !ingest_wkb(raw.view_of(), p).near
+    let huge = shape(.Point, [[1e160, 0.0]])?.to_wkb()?
+    p.mode = .Audit
+    let a = ingest_wkb(huge.view_of(), p)
+    assert a.extreme && a.error == .None && a.geometry is .None
+}
+
+test "ingest never publishes an unrepairable line" {
+    let p = input_policy()
+    p.mode = .Repair
+    let raw = shape(.Line, [[1e160, 0.0, 1e160, 0.0]])?.to_wkb()?
+    let r = ingest_wkb(raw.view_of(), p)
+    assert r.extreme && r.status == .Rejected && r.geometry is .None
+    assert r.error == .Some(.RepairFailed(.OutOfRange)) && r.issue is .Some(.TooFewPoints { ring: 0 })
+}

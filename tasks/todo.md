@@ -24,6 +24,30 @@
 - [x] `parity/repair.sh 90000 251230` reported 1 mismatch, but `geo` was right. The hole had a NaN, so GEOS gave no distance and the judge didn't see the spike
 - [x] `geo` 0.5.3: WKB limits, validation diagnostics and WKB output (`docs/guide.md`)
 - [x] `geo` 0.5.4: planar area, length, perimeter, centroid and distance with GEOS comparisons (`smoke/measure_tests.blood`)
+- [x] `geo` 0.5.5: convex hull, indexed distance, proximity queries and measurement benchmarks (`results/measures.md`)
 - [x] Distinguish a thin shell from a collapsed one in the repair judge for seed 53101, block nonfinite.12000, case 532 A (`docs/known.md`)
 - [ ] The times of 0.3.0 on Linux and Windows
 - [ ] The times of `is_valid` and `repair` against GEOS
+
+## geo 0.5.6
+
+Keep finite-input results exact where required. Check against the integer reference and GEOS before accepting a speedup.
+
+- [x] Adaptive polygon area with exact fallback.
+- [x] Adaptive polygon centroid with exact fallback and unchanged lower-dimensional rules.
+- [x] Convex hull sorting, allocation and exact turn performance.
+- [x] Compare real map workloads on macOS and Linux ARM64, including GEOS and BloodGeo.
+
+## geo 0.5.8
+
+- [x] Translate compact rings only when the coordinate differences are exact.
+- [x] Bound accumulated errors and decline ambiguous area estimates.
+- [x] Check centroid division by its exact residual before accepting either coordinate.
+- [x] Accumulate holes and multiple shells independently with per-ring fallback.
+
+## geo 0.5.9
+
+- [x] Bound ordinary centroid products using the magnitudes of the edge terms.
+- [x] Accumulate corrections separately for each lane and combine the totals with TwoSum.
+- [x] Read two edges at a time and test odd and even edge counts.
+- [x] Retry inconclusive centroids with split products, expansions and integers.

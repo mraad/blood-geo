@@ -1,6 +1,9 @@
 tree: 0F2FF1FF2 contains covers
 duck: FF2FF10F2 disjoint
 park: area 96.0, length 0.0, perimeter 48.0, centroid (5.0, 5.0), distance to duck 1.0
+within one unit of land: true
+pier (4.5, 5.0), shore (4.0, 5.0)
+hull: area 100.0, covers duck true
 shore: FF2101FF2 covers touches
 path: 1F20F1102 crosses
 plot: FF2F11212 touches

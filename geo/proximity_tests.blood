@@ -1,0 +1,101 @@
+namespace geo
+
+priv fn long_path(y: f64) -> Geom fails { Error } {
+    let b = Builder.new()
+    b.begin(.Line)?
+    b.ring()?
+    for i in 0..1025u64 { b.vertex(i.to_f64(), y + (i % 2).to_f64())? }
+    b.end()?
+    Builder.finish(move b)?
+}
+
+test "indexed distance finds a late nearest segment and sorted multipoints" {
+    let line = long_path(0.0)?
+    let b = Builder.new()
+    b.begin(.MultiPoint)?
+    for i in 0..101u64 {
+        let x = ((i * 37) % 101).to_f64()
+        add(mut b, .Point, [[900.0 + x, 3.0 + (x - 81.0).abs()]])?
+    }
+    b.end()?
+    let points = Builder.finish(move b)?
+    assert line.distance(points)? == .Some(2.0) && points.distance(line)? == .Some(2.0)
+    assert line.distance(long_path(4.0)?)? == .Some(std.f64.hypot(1.0, 3.0))
+}
+
+test "dwithin includes exact endpoints and excludes distances rounded down to the threshold" {
+    let p = shape(.Point, [[0.0, 0.0]])?
+    assert p.dwithin(shape(.Point, [[3.0, 4.0]])?, 5.0)?
+    let near = shape(.Point, [[1.0, 1e-100]])?
+    assert near.distance(p)? == .Some(1.0) && !near.dwithin(p, 1.0)?
+    let road = shape(.Line, [[-1.0, 2.0, 1.0, 2.0]])?
+    assert road.dwithin(p, 2.0)? && !p.dwithin(road, 1.99)?
+    assert p.dwithin(p, 0.0)? && !p.dwithin(p, -1.0)?
+    assert !p.dwithin(shape(.Collection, [])?, 2.0)?
+    assert (try p.dwithin(p, std.f64.NAN)) is .Err(.NonFinite)
+    let line = long_path(0.0)?
+    let other = long_path(4.0)?
+    assert line.dwithin(other, 3.2)? && !other.dwithin(line, 3.1)?
+    let far = shape(.Line, [[-1e200, 1e-200, 1e200, 1e-200]])?
+    assert p.dwithin(far, 1e-200)? && !p.dwithin(far, 9e-201)?
+}
+
+test "nearest points follow argument order and project inside a segment" {
+    let a = shape(.Point, [[2.0, 0.0]])?
+    let b = shape(.Line, [[0.0, 0.0, 4.0, 4.0]])?
+    let .Some((p, q)) = a.nearest_points(b)? else { assert false; return }
+    assert p.x == 2.0 && p.y == 0.0 && q.x == 1.0 && q.y == 1.0
+    let .Some((v, u)) = b.nearest_points(a)? else { assert false; return }
+    assert same(u, p) && same(v, q)
+    let road = long_path(0.0)?
+    let .Some((l, r)) = road.nearest_points(long_path(4.0)?)? else { assert false; return }
+    assert span(l, r) == std.f64.hypot(1.0, 3.0)
+    assert a.nearest_points(shape(.Line, [])?)? is .None
+    assert (try a.nearest_points(shape(.Point, [[std.f64.NAN, 2.0]])?)) is .Err(.NonFinite)
+}
+
+test "shared coordinates cover containment, overlap, holes and extreme crossings" {
+    let poly = shape(.Polygon, [box_ring(0.0, 0.0, 10.0, 10.0), box_ring(4.0, 4.0, 6.0, 6.0)])?
+    let inner = shape(.Line, [[2.0, 2.0, 3.0, 3.0]])?
+    let .Some((p, q)) = poly.nearest_points(inner)? else { assert false; return }
+    assert same(p, q) && p.x == 2.0 && p.y == 2.0
+    let .Some((a, b)) = inner.nearest_points(inner)? else { assert false; return }
+    assert same(a, b)
+    let .Some((f, g)) = poly.nearest_points(shape(.Point, [[5.0, 5.0]])?)? else { assert false; return }
+    assert span(f, g) == 1.0
+    for s in [1e-200f64, 1.0, 1e200] {
+        let left = shape(.Line, [[0.0, 0.0, s, s]])?
+        let right = shape(.Line, [[0.0, s, s, 0.0]])?
+        let .Some((x, y)) = left.nearest_points(right)? else { assert false; return }
+        assert same(x, y) && x.x == x.y && (x.x / s - 0.5).abs() < 1e-15
+    }
+}
+
+test "nearest points distinguish candidates whose distances round to the same double" {
+    let b = Builder.new()
+    b.begin(.MultiPoint)?
+    add(mut b, .Point, [[1.0, 1e-100]])?
+    add(mut b, .Point, [[1.0, 0.0]])?
+    b.end()?
+    let points = Builder.finish(move b)?
+    let .Some((p, q)) = points.nearest_points(shape(.Point, [[0.0, 0.0]])?)? else { assert false; return }
+    assert p.x == 1.0 && p.y == 0.0 && q.x == 0.0
+}
+
+test "a projected point and a crossing keep exactly representable large coordinates" {
+    let x = 1000000000000001.0
+    let wall = shape(.Line, [[x, 0.0, x, 17.0]])?
+    let p = shape(.Point, [[x + 0.125, 4.0]])?
+    let .Some((a, b)) = p.nearest_points(wall)? else { assert false; return }
+    assert b.x == x && b.y == 4.0 && span(a, b) == 0.125
+    let across = shape(.Line, [[x - 8.0, 2.0, x + 9.0, 2.0]])?
+    let .Some((c, d)) = across.nearest_points(wall)? else { assert false; return }
+    assert same(c, d) && c.x == x && c.y == 2.0
+}
+
+test "centroid ties round to even on the subnormal grid" {
+    let tiny = std.f64.from_bits(1)
+    let .Some(a) = shape(.Line, [[0.0, 0.0, tiny, 0.0]])?.centroid()? else { assert false; return }
+    let .Some(b) = shape(.Line, [[tiny, 0.0, tiny * 2.0, 0.0]])?.centroid()? else { assert false; return }
+    assert a.x == 0.0 && b.x == tiny * 2.0
+}

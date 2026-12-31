@@ -151,7 +151,7 @@ priv fn run_primitives() needs { std.sys.Stdio } fails { BadInput, std.sys.IoErr
     std.sys.Stdio.write_out(out.view_of())?
 }
 
-pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.Overflow, geo.Error, BadInput, GeosFailed } {
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.Overflow, geo.Error, geo.RelateError, BadInput, GeosFailed } {
     provide { std.sys.Host, std.tasks.PoolTasks, Geos } {
         let args = std.os.args()
         if args.len() == 1 && args[0] == "primitives" {
@@ -160,8 +160,17 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.Overflow, geo.Er
         }
         let reps = if args.len() == 3 { std.num.parse_u64(args[2])? } else { 0u64 }
         if reps == 0 {
-            std.sys.Stdio.eprintln("usage: smoke primitives | smoke native|geos|threads DATA_DIR REPS")
+            std.sys.Stdio.eprintln("usage: smoke measures SAMPLES REPS | smoke primitives | smoke native|geos|threads DATA_DIR REPS")
             return 2
+        }
+        if args[0] == "measures" {
+            let n = std.num.parse_u64(args[1])?
+            if n < 4 || n > 100000 || reps > 1000 {
+                std.sys.Stdio.eprintln("measures needs 4 to 100000 samples and 1 to 1000 passes")
+                return 2
+            }
+            run_measures(n, reps)?
+            return 0
         }
         let dir = args[1].clone()
         let polys = std.sys.Fs.read("$dir/polys.bin")?

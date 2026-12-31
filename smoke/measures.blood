@@ -1,0 +1,82 @@
+/// A zigzag bank and a parallel trail. Both have n samples, one unit apart.
+namespace smoke
+
+priv fn zigzag(n: u64, bank: bool) -> geo.Geom fails { geo.Error } {
+    let b = geo.Builder.new()
+    b.begin(if bank { .Polygon } else { .Line })?
+    b.ring()?
+    let offset = if bank { 0.0 } else { 4.0 }
+    for i in 0..n { b.vertex(i.to_f64(), offset + (i % 2).to_f64())? }
+    if bank {
+        b.vertex((n - 1).to_f64(), -2.0)?
+        b.vertex(0.0, -2.0)?
+        b.vertex(0.0, 0.0)?
+    }
+    b.end()?
+    geo.Builder.finish(move b)?
+}
+
+priv fn run_measures(n: u64, reps: u64) needs { Geos, std.sys.Stdio }
+fails { geo.Error, geo.RelateError, GeosFailed, BadInput, std.sys.IoError } {
+    let bank = zigzag(n, true)?
+    let trail = zigzag(n, false)?
+    let .Some(ctx) = Geos.init() else { fail GeosFailed { call: 0 } }
+    defer Geos.finish(ctx)
+    let .Some(a) = Geos.from_wkb(ctx, bank.to_wkb()?.view_of()) else { fail GeosFailed { call: 1 } }
+    defer Geos.destroy(ctx, a)
+    let .Some(b) = Geos.from_wkb(ctx, trail.to_wkb()?.view_of()) else { fail GeosFailed { call: 1 } }
+    defer Geos.destroy(ctx, b)
+
+    bench("blood", "area", n, reps) { bank.area()? }?
+    bench("geos", "area", n, reps) { geos_area(ctx, a)? }?
+    bench("blood", "length", n, reps) { trail.length()? }?
+    bench("geos", "length", n, reps) { geos_length(ctx, b)? }?
+    bench("blood", "perimeter", n, reps) { bank.perimeter()? }?
+    bench("geos", "perimeter", n, reps) { geos_length(ctx, a)? }?
+    bench("blood", "centroid", n, reps) {
+        let .Some(c) = bank.centroid()? else { fail BadInput { at: 0 } }
+        c.x + c.y
+    }?
+    bench("geos", "centroid", n, reps) {
+        let .Some(c) = Geos.centroid(ctx, a) else { fail GeosFailed { call: 4 } }
+        defer Geos.destroy(ctx, c)
+        let x = 0.0
+        let y = 0.0
+        if Geos.get_x(ctx, c, mut x) != 1 || Geos.get_y(ctx, c, mut y) != 1 { fail GeosFailed { call: 4 } }
+        x + y
+    }?
+    bench("blood", "convex_hull", n, reps) { bank.convex_hull()?.xs().len().to_f64() }?
+    bench("geos", "convex_hull", n, reps) {
+        let .Some(h) = Geos.hull(ctx, a) else { fail GeosFailed { call: 5 } }
+        defer Geos.destroy(ctx, h)
+        Geos.count(ctx, h).to_f64()
+    }?
+    bench("blood", "distance", n, reps) {
+        let .Some(d) = bank.distance(trail)? else { fail BadInput { at: 0 } }
+        d
+    }?
+    bench("geos", "distance", n, reps) {
+        let d = 0.0
+        if Geos.distance(ctx, a, b, mut d) != 1 { fail GeosFailed { call: 8 } }
+        d
+    }?
+    for radius in [3.1f64, 3.25] {
+        let op = "dwithin-$radius"
+        bench("blood", op, n, reps) { if bank.dwithin(trail, radius)? { 1.0 } else { 0.0 } }?
+        bench("geos", op, n, reps) { Geos.within_distance(ctx, a, b, radius).to_f64() }?
+    }
+    bench("blood", "nearest_points", n, reps) {
+        let .Some((p, q)) = bank.nearest_points(trail)? else { fail BadInput { at: 0 } }
+        std.f64.hypot(p.x - q.x, p.y - q.y)
+    }?
+    bench("geos", "nearest_points", n, reps) {
+        let (p, q) = geos_nearest(ctx, a, b)?
+        std.f64.hypot(p.x - q.x, p.y - q.y)
+    }?
+}
+
+priv fn geos_length(ctx: Context, g: Geom) -> f64 needs { Geos } fails { GeosFailed } {
+    let x = 0.0
+    if Geos.length(ctx, g, mut x) != 1 { fail GeosFailed { call: 9 } }
+    x
+}

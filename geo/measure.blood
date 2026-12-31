@@ -26,29 +26,46 @@ priv fn moments() -> Ratio {
     Ratio { x: std.bigint.BigInt.zero(), y: std.bigint.BigInt.zero(), w: std.bigint.BigInt.zero() }
 }
 
+priv fn ring_moments(g: Geom, r: Ring, unit: u64, center: bool, expand: bool) -> Ratio {
+    if expand && expanded_ring(g, r, center) is .Some(s) {
+        let ring = moments()
+        ring.w = integer_sum(s.w, 2)
+        if center {
+            ring.x = integer_sum(s.x, 3)
+            ring.y = integer_sum(s.y, 3)
+        }
+        return ring
+    }
+    let ring = moments()
+    let x = big(g.xs[r.first], unit)
+    let y = big(g.ys[r.first], unit)
+    for i in r.first + 1..r.first + r.count {
+        let u = big(g.xs[i], unit)
+        let v = big(g.ys[i], unit)
+        let cross = x.mul(v).sub(y.mul(u))
+        ring.w = ring.w.add(cross)
+        if center {
+            ring.x = ring.x.add(x.add(u).mul(cross))
+            ring.y = ring.y.add(y.add(v).mul(cross))
+        }
+        x = move u
+        y = move v
+    }
+    ring
+}
+
 /// Twice the area and, when requested, six times the first moments, all in integer units.
-priv fn polygon_moments(g: Geom, unit: u64, center: bool) -> Ratio {
+priv fn polygon_moments(g: Geom, center: bool, adaptive: bool) -> (Ratio, u64) {
+    // Use one exact grid for every ring, including any that need an integer retry.
+    let expand = adaptive && g.is_moderate && (center || g.rings.len() > 1)
+    let unit = if expand { 1075u64 - 256 } else { measure_unit(g) }
     let total = moments()
     for e in g.elems {
         if e.kind != .Polygon { continue }
         for j in e.first_ring..e.first_ring + e.ring_count {
             let r = g.rings[j]
             if r.count == 0 { continue }
-            let ring = moments()
-            let x = big(g.xs[r.first], unit)
-            let y = big(g.ys[r.first], unit)
-            for i in r.first + 1..r.first + r.count {
-                let u = big(g.xs[i], unit)
-                let v = big(g.ys[i], unit)
-                let cross = x.mul(v).sub(y.mul(u))
-                ring.w = ring.w.add(cross)
-                if center {
-                    ring.x = ring.x.add(x.add(u).mul(cross))
-                    ring.y = ring.y.add(y.add(v).mul(cross))
-                }
-                x = move u
-                y = move v
-            }
+            let ring = ring_moments(g, r, unit, center, expand)
             // Shells add and holes subtract, independent of winding.
             if ring.w.is_neg() == (j == e.first_ring) {
                 total.w = total.w.sub(ring.w)
@@ -61,15 +78,273 @@ priv fn polygon_moments(g: Geom, unit: u64, center: bool) -> Ratio {
             }
         }
     }
-    total
+    (total, unit)
+}
+
+// TwoSum passes every rounding residual to the next slot. A full expansion means retry with integers.
+@derive(Copy)
+priv struct Expansion { priv hi: f64, priv mid: f64, priv lo: f64, priv tail: f64 }
+
+@inline
+priv fn two_sum(mut a: f64, b: f64) -> f64 {
+    let s = a + b
+    let u = s - a
+    let error = (a - (s - u)) + (b - u)
+    a = s
+    error
+}
+
+@inline
+priv fn split_sum(a: f64, b: f64) -> Dd {
+    let hi = a
+    let lo = two_sum(mut hi, b)
+    Dd { hi, lo }
+}
+
+@inline
+priv fn accumulate(mut s: Expansion, term: f64) -> bool {
+    let e = two_sum(mut s.hi, term)
+    if e == 0.0 { return true }
+    let f = two_sum(mut s.mid, e)
+    if f == 0.0 { return true }
+    let last = two_sum(mut s.lo, f)
+    last == 0.0 || two_sum(mut s.tail, last) == 0.0
+}
+
+@inline
+priv fn add_product(mut s: Expansion, p: Dd) -> bool {
+    accumulate(mut s, p.hi) && (p.lo == 0.0 || accumulate(mut s, p.lo))
+}
+
+priv struct Sums { priv x: Expansion, priv y: Expansion, priv w: Expansion }
+
+@inline
+priv fn moment(mut s: Expansion, factor: f64, cross: Dd) -> bool {
+    add_product(mut s, dd_mul(dd(factor), dd(cross.hi))) &&
+        (cross.lo == 0.0 || add_product(mut s, dd_mul(dd(factor), dd(cross.lo))))
+}
+
+priv fn expanded(g: Geom, center: bool) -> Option<Sums> {
+    if !g.is_moderate || g.elems.len() != 1 || g.elems[0].kind != .Polygon || g.rings.len() != 1 { return .None }
+    expanded_ring(g, g.rings[0], center)
+}
+
+priv fn expanded_ring(g: Geom, r: Ring, center: bool) -> Option<Sums> {
+    let end = r.first + r.count
+    let zero = Expansion { hi: 0.0, mid: 0.0, lo: 0.0, tail: 0.0 }
+    let s = Sums { x: zero, y: zero, w: zero }
+    if r.count == 0 { return .Some(s) }
+    if !center {
+        // Collect the two shoelace terms containing each x. Keep the subtraction residual.
+        let prev = g.ys[end - 2]
+        for i in r.first..end - 1 {
+            if !moment(mut s.w, g.xs[i], split_sum(g.ys[i + 1], -prev)) { return .None }
+            prev = g.ys[i]
+        }
+        return .Some(s)
+    }
+    for i in r.first + 1..end {
+        let x = g.xs[i - 1]
+        let y = g.ys[i - 1]
+        let u = g.xs[i]
+        let v = g.ys[i]
+        let left = dd_mul(dd(x), dd(v))
+        let right = dd_mul(dd(-y), dd(u))
+        // Pair like-sized terms before multiplying. Neither the cross nor the endpoint sums may lose a bit.
+        let high = split_sum(left.hi, right.hi)
+        let low = split_sum(left.lo, right.lo)
+        let a = split_sum(x, u)
+        let b = split_sum(y, v)
+        for term in [Dd { hi: high.hi, lo: low.hi }, Dd { hi: high.lo, lo: low.lo }] {
+            if term.hi == 0.0 && term.lo == 0.0 { continue }
+            if !add_product(mut s.w, term) || !moment(mut s.x, a.hi, term) || !moment(mut s.y, b.hi, term) ||
+                (a.lo != 0.0 && !moment(mut s.x, a.lo, term)) || (b.lo != 0.0 && !moment(mut s.y, b.lo, term)) { return .None }
+        }
+    }
+    .Some(s)
+}
+
+// Moderate coordinates are multiples of 2^-219. Even the low bit of a triple product
+// has room for the 52 trailing significand bits read by big on a 2^-256 grid per factor.
+priv fn integer_sum(s: Expansion, degree: u64) -> std.bigint.BigInt {
+    let unit = 1075 - degree * 256
+    big(s.hi, unit).add(big(s.mid, unit)).add(big(s.lo, unit)).add(big(s.tail, unit))
+}
+
+// Only translate when Sterbenz guarantees exact differences for the entire axis.
+priv fn local_origin(first: f64, low: f64, high: f64) -> f64 {
+    if low >= 0.5 * high || high <= 0.5 * low { first } else { 0.0 }
+}
+
+// Compare against the narrower half spacing, including at powers of two.
+priv fn certified(v: Dd, error: f64) -> bool {
+    let a = v.hi.abs()
+    if a < 1e-150 || a > 1e150 { return false }
+    let gap = a - std.f64.from_bits(a.to_bits() - 1)
+    v.lo.abs() + error < gap * 0.5
+}
+
+@inline
+priv fn compensated(mut s: Dd, p: Dd) {
+    let e = two_sum(mut s.hi, p.hi)
+    s.lo += e + p.lo
+}
+
+@derive(Copy)
+priv struct Block { priv hi: simd<f64, 2>, priv lo: simd<f64, 2> }
+
+@inline
+priv fn block_sum(a: simd<f64, 2>, b: simd<f64, 2>) -> Block {
+    let s = a + b
+    let v = s - a
+    Block { hi: s, lo: (a - (s - v)) + (b - v) }
+}
+
+@inline
+priv fn block_product(a: simd<f64, 2>, b: simd<f64, 2>) -> Block {
+    let split = std.simd.f64x2.splat(SPLIT)
+    let c = a * split
+    let d = b * split
+    let h = c - (c - a)
+    let k = d - (d - b)
+    let p = a * b
+    Block { hi: p, lo: (((h * k - p) + h * (b - k)) + (a - h) * k) + (a - h) * (b - k) }
+}
+
+@inline
+priv fn block_add(mut s: Block, p: Block) {
+    let pair = block_sum(s.hi, p.hi)
+    s.hi = pair.hi
+    s.lo = s.lo + (pair.lo + p.lo)
+}
+
+@inline
+priv fn block_weight(a: Block, b: Block) -> Block {
+    let p = block_product(a.hi, b.hi)
+    p.lo = p.lo + (a.lo * b.hi + a.hi * b.lo)
+    p
+}
+
+priv fn fold_block(s: Block) -> Dd {
+    let sum = split_sum(s.hi.lane(0), s.hi.lane(1))
+    sum.lo += s.lo.reduce_add()
+    sum
+}
+
+priv struct Estimate { priv origin: Point, priv w: Dd, priv x: Dd, priv y: Dd, priv bound: f64, priv span: Point }
+
+@derive(Copy, Eq)
+priv enum MomentMode { Area, Quick, Split }
+
+priv fn estimate(g: Geom, mode: MomentMode) -> Option<Estimate> {
+    if !g.is_moderate || g.elems.len() != 1 || g.elems[0].kind != .Polygon || g.rings.len() != 1 { return .None }
+    let n = g.xs.len()
+    if n < 4 || n > 16384 { return .None }
+    let box = g.rings[0].envelope
+    let ox = local_origin(g.xs[0], box.x0, box.x1)
+    let oy = local_origin(g.ys[0], box.y0, box.y1)
+    // Split products also work on an untranslated axis. Bound it by the maximum magnitude.
+    if mode != .Split && (ox == 0.0 || oy == 0.0) { return .None }
+    let dx = box.x1 - box.x0
+    let dy = box.y1 - box.y0
+    if ox == 0.0 { dx = greatest(box.x0.abs(), box.x1.abs()) }
+    if oy == 0.0 { dy = greatest(box.y0.abs(), box.y1.abs()) }
+    let quick = mode == .Quick
+    if quick {
+        // Skip the extra pass where local errors tend to exceed the global rounding interval.
+        if n < 16 || 32.0 * dx > ox.abs() || 32.0 * dy > oy.abs() { return .None }
+        ox = box.x0 + 0.5 * dx
+        oy = box.y0 + 0.5 * dy
+    }
+    let count = n.to_f64()
+    // See docs/moments.md for the n³ bound on the discarded correction terms.
+    let bound = 2e-30 * count * count * count * dx * dy
+    let s = Estimate { origin: Point { x: ox, y: oy }, w: dd(0.0), x: dd(0.0), y: dd(0.0), bound, span: Point { x: dx, y: dy } }
+    if mode == .Area {
+        for i in 1..n - 1 {
+            let x = g.xs[i] - ox
+            let y = g.ys[i + 1] - g.ys[i - 1]
+            compensated(mut s.w, dd_mul(dd(x), dd(y)))
+        }
+        return .Some(s)
+    }
+    let zero = std.simd.f64x2.splat(0.0)
+    let bx = std.simd.f64x2.splat(ox)
+    let by = std.simd.f64x2.splat(oy)
+    let sw = Block { hi: zero, lo: zero }
+    let sx = sw
+    let sy = sw
+    let xs = g.xs.view_of()
+    let ys = g.ys.view_of()
+    let magnitude = zero
+    // Pair consecutive edges. Duplicate the closing vertex for a zero-length last lane.
+    for k in 0..n / 2 {
+        let j = 2 * k
+        let x = std.simd.f64x2.load_slice(xs, j) - bx
+        let y = std.simd.f64x2.load_slice(ys, j) - by
+        let u = (if j + 2 == n { std.simd.f64x2.splat(xs[j + 1]) } else { std.simd.f64x2.load_slice(xs, j + 1) }) - bx
+        let v = (if j + 2 == n { std.simd.f64x2.splat(ys[j + 1]) } else { std.simd.f64x2.load_slice(ys, j + 1) }) - by
+        if quick {
+            // Neighbor differences are exact here. Short edges keep the error bound small.
+            let l = x * (v - y)
+            let r = y * (u - x)
+            let det = l - r
+            magnitude = magnitude + (l.abs() + r.abs())
+            block_add(mut sw, Block { hi: det, lo: zero })
+            block_add(mut sx, Block { hi: (x + u) * det, lo: zero })
+            block_add(mut sy, Block { hi: (y + v) * det, lo: zero })
+            continue
+        }
+        let l = block_product(x, v)
+        let r = block_product(y, u)
+        let cross = block_sum(l.hi, zero - r.hi)
+        cross.lo = cross.lo + (l.lo - r.lo)
+        block_add(mut sw, cross)
+        block_add(mut sx, block_weight(block_sum(x, u), cross))
+        block_add(mut sy, block_weight(block_sum(y, v), cross))
+    }
+    s.w = fold_block(sw)
+    s.x = fold_block(sx)
+    s.y = fold_block(sy)
+    if quick {
+        s.bound += 2.6e-16 * magnitude.reduce_add()
+        let rx = greatest(ox - box.x0, box.x1 - ox)
+        let ry = greatest(oy - box.y0, box.y1 - oy)
+        s.span = Point { x: 4.0 * rx, y: 4.0 * ry }
+    }
+    .Some(s)
+}
+
+priv fn local_coordinate(num: Dd, weight: Dd, origin: f64, span: f64, bound: f64) -> Option<f64> {
+    // A better proposal can avoid a retry. Only the residual below decides acceptance.
+    let delta = dd_div(split_sum(num.hi, num.lo), dd_mul(dd(3.0), weight))
+    let q = dd_add(dd(origin), delta).hi
+    if !is_moderate(q) { return .None }
+    let shift = origin - q
+    if !is_exact_difference(origin, q, shift) { return .None }
+    // Check the proposed global coordinate by forming N + 3*(origin-q)*W exactly.
+    let r = Expansion { hi: num.hi, mid: num.lo, lo: 0.0, tail: 0.0 }
+    for _ in 0..3u64 { if !moment(mut r, shift, weight) { return .None } }
+    let lead = split_sum(r.hi, r.mid)
+    let residual = lead.hi.abs() + lead.lo.abs() + r.lo.abs() + r.tail.abs()
+    // The caller requires |W.hi| > 1024 bounds, so 3*|true W| exceeds 2.99*|W.hi|.
+    let error = (residual + bound * (span + 3.0 * shift.abs())) / (2.99 * weight.hi.abs())
+    if certified(dd(q), error) { .Some(q) } else { .None }
 }
 
 /// Sum of polygon areas in square coordinate units.
 pub fn Geom.area(g: Geom) -> f64 fails { RelateError } {
     if !g.is_finite { fail .NonFinite }
-    let unit = measure_unit(g)
-    let (a, shift) = leading(polygon_moments(g, unit, false).w)
-    scaled_value(a, shift + 2 * (unit.to_i64() - 1075) - 1)
+    if estimate(g, .Area) is .Some(t) {
+        let w = split_sum(t.w.hi, t.w.lo)
+        if certified(w, t.bound) { return w.hi.abs() * 0.5 }
+    }
+    if expanded(g, false) is .Some(s) {
+        if s.w.mid == 0.0 && s.w.lo == 0.0 && s.w.tail == 0.0 { return s.w.hi.abs() * 0.5 }
+        return coordinate(integer_sum(s.w, 2).abs(), std.bigint.BigInt.one(), -513)?
+    }
+    let (area, unit) = polygon_moments(g, false, true)
+    coordinate(area.w, std.bigint.BigInt.one(), 2 * (unit.to_i64() - 1075) - 1)?
 }
 
 priv fn span(a: Point, b: Point) -> f64 { std.f64.hypot(a.x - b.x, a.y - b.y) }
@@ -99,12 +374,28 @@ pub fn Geom.length(g: Geom) -> f64 fails { RelateError } { path_length(g, false)
 /// Length including polygon shells and holes.
 pub fn Geom.perimeter(g: Geom) -> f64 fails { RelateError } { path_length(g, true)? }
 
-priv fn center_of(m: Ratio, factor: f64, unit: u64) -> Point {
-    let (w, sw) = leading(m.w)
-    let (x, sx) = leading(m.x)
-    let (y, sy) = leading(m.y)
-    let k = unit.to_i64() - 1075 - sw
-    Point { x: scaled_value(x / (factor * w), k + sx), y: scaled_value(y / (factor * w), k + sy) }
+/// Round the quotient once. Rounding both large integers first can move a point off a vertical or horizontal edge.
+priv fn coordinate(n: std.bigint.BigInt, w: std.bigint.BigInt, power: i64) -> f64 fails { RelateError } {
+    if n.is_zero() { return 0.0 }
+    let a = n.abs()
+    let b = w.abs()
+    let e = a.bit_len().to_i64() - b.bit_len().to_i64()
+    // Align the leading bits, then keep 53 significant bits down to the subnormal grid.
+    if e < 0 { a = a.shl((-e).to_u64()) } else { b = b.shl(e.to_u64()) }
+    let k = e + power
+    let bits = std.num.min(if big_sign(a.sub(b)) < 0 { 53i64 } else { 52i64 }, k + 1074)
+    if bits < 0 { b = b.shl((-bits).to_u64()) } else { a = a.shl(bits.to_u64()) }
+    let .Ok((q, r)) = try a.div_rem(b) else { fail .Degenerate }
+    let half = big_sign(r.shl(1).sub(b))
+    let up = half > 0 || (half == 0 && q.to_u64_wrapping() % 2 == 1)
+    let value = scaled_value(q.to_f64() + (if up { 1.0 } else { 0.0 }), k - bits)
+    if n.is_neg() != w.is_neg() { -value } else { value }
+}
+
+priv fn center_of(m: Ratio, factor: u64, unit: u64) -> Point fails { RelateError } {
+    let w = m.w.mul(std.bigint.BigInt.from_u64(factor))
+    let power = unit.to_i64() - 1075
+    Point { x: coordinate(m.x, w, power)?, y: coordinate(m.y, w, power)? }
 }
 
 /// Area-weighted, then length-weighted, then the mean of points. None for an empty geometry.
@@ -112,9 +403,16 @@ pub fn Geom.centroid(g: Geom) -> Option<Point> fails { RelateError } {
     if !g.is_finite { fail .NonFinite }
     if g.xs.is_empty() { return .None }
     if g.xs.len() == 1 { return .Some(point_at(g, 0)) }
-    let unit = measure_unit(g)
-    let area = polygon_moments(g, unit, true)
-    if !area.w.is_zero() { return .Some(center_of(area, 3.0, unit)) }
+    for mode in [MomentMode.Quick, MomentMode.Split] {
+        let .Some(t) = estimate(g, mode) else { continue }
+        let w = split_sum(t.w.hi, t.w.lo)
+        if w.hi.abs() > 1024.0 * t.bound &&
+            local_coordinate(t.x, w, t.origin.x, t.span.x, t.bound) is .Some(x) &&
+            local_coordinate(t.y, w, t.origin.y, t.span.y, t.bound) is .Some(y) { return .Some(Point { x, y }) }
+    }
+    let (area, grid) = polygon_moments(g, true, true)
+    if !area.w.is_zero() { return .Some(center_of(area, 3, grid)?) }
+    let unit = if g.is_moderate { measure_unit(g) } else { grid }
     // The shortest nonzero segment spans at least one coordinate unit. Keep its 52 fraction bits.
     let weight_unit = std.num.max(unit, 53) - 52
     let lines = moments()
@@ -133,7 +431,7 @@ pub fn Geom.centroid(g: Geom) -> Option<Point> fails { RelateError } {
             lines.y = lines.y.add(big(a.y, unit).add(big(b.y, unit)).mul(weight))
         }
     }
-    if !lines.w.is_zero() { return .Some(center_of(lines, 2.0, unit)) }
+    if !lines.w.is_zero() { return .Some(center_of(lines, 2, unit)?) }
     let points = moments()
     for r in g.rings {
         if r.count == 0 { continue }
@@ -141,46 +439,170 @@ pub fn Geom.centroid(g: Geom) -> Option<Point> fails { RelateError } {
         points.x = points.x.add(big(g.xs[r.first], unit))
         points.y = points.y.add(big(g.ys[r.first], unit))
     }
-    .Some(center_of(points, 1.0, unit))
+    .Some(center_of(points, 1, unit)?)
 }
 
-/// Exact projection and determinant for extreme coordinates or a nearly cancelled distance.
-priv fn projected_distance(p: Point, a: Point, b: Point) -> f64 {
-    let unit = least_unit([p, a, b])
+priv struct Projection {
+    priv x: std.bigint.BigInt, priv y: std.bigint.BigInt,
+    priv dx: std.bigint.BigInt, priv dy: std.bigint.BigInt,
+    priv dot: std.bigint.BigInt, priv square: std.bigint.BigInt,
+}
+
+priv fn projection(p: Point, a: Point, b: Point, unit: u64) -> Projection {
     let dx = big(b.x, unit).sub(big(a.x, unit))
     let dy = big(b.y, unit).sub(big(a.y, unit))
     let x = big(p.x, unit).sub(big(a.x, unit))
     let y = big(p.y, unit).sub(big(a.y, unit))
     let dot = x.mul(dx).add(y.mul(dy))
-    if big_sign(dot) <= 0 { return span(p, a) }
     let square = dx.mul(dx).add(dy.mul(dy))
-    if big_sign(square.sub(dot)) <= 0 { return span(p, b) }
-    let (cross, sc) = leading(x.mul(dy).sub(y.mul(dx)))
-    let (norm, sn) = leading(square)
-    let length = (if sn % 2 == 0 { norm } else { norm * 2.0 }).sqrt()
-    scaled_value(cross.abs() / length, sc - sn / 2 + unit.to_i64() - 1075)
+    Projection { x, y, dx, dy, dot, square }
 }
 
-priv fn nearest_vertex_to_edge(a: Geom, b: Geom, include_points: bool, mut best: f64) {
+/// Squared distance as a fraction in integer units. Comparing before division keeps an inclusive threshold exact.
+priv fn gap_squared(p: Point, a: Point, b: Point, unit: u64) -> (std.bigint.BigInt, std.bigint.BigInt) {
+    let Projection { x, y, dx, dy, dot, square } = projection(p, a, b, unit)
+    if big_sign(dot) > 0 {
+        if big_sign(square.sub(dot)) > 0 {
+            let cross = x.mul(dy).sub(y.mul(dx))
+            return (cross.mul(cross), move square)
+        }
+        x = x.sub(dx)
+        y = y.sub(dy)
+    }
+    (x.mul(x).add(y.mul(y)), std.bigint.BigInt.one())
+}
+
+priv fn projected_distance(p: Point, a: Point, b: Point) -> f64 {
+    let unit = least_unit([p, a, b])
+    let (num, den) = gap_squared(p, a, b, unit)
+    gap_value(num, den, unit)
+}
+
+priv fn gap_value(num: std.bigint.BigInt, den: std.bigint.BigInt, unit: u64) -> f64 {
+    let (x, sx) = leading(num)
+    let (y, sy) = leading(den)
+    let k = sx - sy
+    let square = if k % 2 == 0 { x / y } else if k < 0 { 0.5 * x / y } else { 2.0 * x / y }
+    scaled_value(square.sqrt(), k / 2 + unit.to_i64() - 1075)
+}
+
+priv fn vertex_distance(p: Point, start: Point, end: Point, moderate: bool) -> f64 {
+    if same(start, end) { return span(p, start) }
+    let d = if moderate { segment_distance(p, start, end) } else { 0.0 }
+    let scale = greatest((p.x - start.x).abs(), (p.y - start.y).abs())
+    if d > 1e-6 * scale { d } else { projected_distance(p, start, end) }
+}
+
+/// A lower bound using just the larger gap along one axis.
+priv fn box_gap(p: Point, r: Rect) -> f64 {
+    greatest(0.0, greatest(greatest(r.x0 - p.x, p.x - r.x1), greatest(r.y0 - p.y, p.y - r.y1)))
+}
+
+/// The low bit distinguishes a segment from a standalone point at the same index.
+priv fn distance_tree(g: Geom, include_points: bool) -> Tree {
+    let nodes: Vec<TreeNode> = Vec.with_capacity(g.xs.len())
+    for r in g.rings {
+        if r.count == 1 && include_points { nodes.push(leaf(r.envelope, 2 * r.first)) }
+        for j in r.first + 1..r.first + r.count {
+            nodes.push(leaf(chain_envelope(point_at(g, j - 1), point_at(g, j)), 2 * (j - 1) + 1))
+        }
+    }
+    packed(move nodes, g.rings.len() >= MANY_PARTS)
+}
+
+@derive(Copy)
+priv enum SearchMode { Minimum, Radius, Pair }
+
+priv struct Proximity {
+    priv mode: SearchMode,
+    priv limit: f64,
+    priv done: bool,
+    priv reverse: bool,
+    priv closest: Option<Candidate>,
+    priv unit: u64,
+    priv num: std.bigint.BigInt,
+    priv den: std.bigint.BigInt,
+}
+
+priv fn proximity(mode: SearchMode, limit: f64) -> Proximity {
+    Proximity { mode, limit, done: false, reverse: false, closest: .None,
+        unit: 0, num: std.bigint.BigInt.zero(), den: std.bigint.BigInt.one() }
+}
+
+priv fn edge_at(g: Geom, code: u64) -> (Point, Point) {
+    let i = code / 2
+    (point_at(g, i), point_at(g, i + code % 2))
+}
+
+priv fn consider(mut s: Proximity, p: Point, a: Point, b: Point, moderate: bool) {
+    if s.mode is .Minimum {
+        s.limit = least(s.limit, vertex_distance(p, a, b, moderate))
+        return
+    }
+    if box_gap(p, chain_envelope(a, b)) > s.limit { return }
+    let (num, den) = gap_squared(p, a, b, s.unit)
+    if s.mode is .Radius {
+        s.done = big_sign(num.sub(s.num.mul(den))) <= 0
+        return
+    }
+    // Keep the winning fraction in common units, even when two gaps round to the same double.
+    if s.closest is .Some(_) && big_sign(num.mul(s.den).sub(s.num.mul(den))) >= 0 { return }
+    s.closest = .Some(Candidate { p, a, b, reverse: s.reverse })
+    s.limit = gap_value(num, den, s.unit) * 1.000000000001 + std.f64.from_bits(1)
+    s.num = move num
+    s.den = move den
+}
+
+priv fn search_distance(p: Point, b: Geom, tree: Tree, n: u64, moderate: bool, mut s: Proximity) {
+    let node = tree.nodes[n]
+    if node.is_leaf {
+        let (start, end) = edge_at(b, node.first)
+        consider(mut s, p, start, end, moderate)
+        return
+    }
+    // Visit the closest box first so the new bound can exclude its siblings.
+    let first = node.first
+    let gap = box_gap(p, tree.nodes[first].envelope)
+    for k in node.first + 1..node.end {
+        let d = box_gap(p, tree.nodes[k].envelope)
+        if d < gap { first = k; gap = d }
+    }
+    if gap > s.limit { return }
+    search_distance(p, b, tree, first, moderate, mut s)
+    for k in node.first..node.end {
+        if s.done { return }
+        if k != first && box_gap(p, tree.nodes[k].envelope) <= s.limit {
+            search_distance(p, b, tree, k, moderate, mut s)
+        }
+    }
+}
+
+priv fn nearest_vertex_to_edge(a: Geom, b: Geom, include_points: bool, mut s: Proximity) {
+    s.reverse = !include_points
     let moderate = a.is_moderate && b.is_moderate
+    if a.xs.len() >= NODE_SIZE && b.xs.len() >= MANY_PARTS {
+        let tree = distance_tree(b, include_points)
+        if tree.nodes.is_empty() { return }
+        for i in 0..a.xs.len() {
+            search_distance(point_at(a, i), b, tree, tree.nodes.len() - 1, moderate, mut s)
+            if s.done { return }
+        }
+        return
+    }
     for r in b.rings {
         if r.count == 0 || (r.count == 1 && !include_points) { continue }
         for i in 0..a.xs.len() {
             let p = point_at(a, i)
+            if box_gap(p, r.envelope) > s.limit { continue }
             let start = point_at(b, r.first)
             if r.count == 1 {
-                best = least(best, span(p, start))
-                continue
+                consider(mut s, p, start, start, moderate)
+                if s.done { return }
             }
             for j in r.first + 1..r.first + r.count {
                 let end = point_at(b, j)
-                if same(start, end) {
-                    best = least(best, span(p, start))
-                } else {
-                    let d = if moderate { segment_distance(p, start, end) } else { 0.0 }
-                    let scale = greatest((p.x - start.x).abs(), (p.y - start.y).abs())
-                    best = least(best, if d > 1e-6 * scale { d } else { projected_distance(p, start, end) })
-                }
+                consider(mut s, p, start, end, moderate)
+                if s.done { return }
                 start = end
             }
         }
@@ -193,8 +615,114 @@ pub fn Geom.distance(a: Geom, b: Geom) -> Option<f64> fails { RelateError } {
     if a.xs.is_empty() || b.xs.is_empty() { return .None }
     if a.intersects(b)? { return .Some(0.0) }
     // For disjoint segments a closest pair includes at least one endpoint.
-    let best = std.f64.INFINITY
-    nearest_vertex_to_edge(a, b, true, mut best)
-    nearest_vertex_to_edge(b, a, false, mut best)
-    .Some(best)
+    let s = proximity(.Minimum, std.f64.INFINITY)
+    nearest_vertex_to_edge(a, b, true, mut s)
+    nearest_vertex_to_edge(b, a, false, mut s)
+    .Some(s.limit)
+}
+
+/// True when nonempty geometries are at most radius apart. The threshold is inclusive.
+pub fn Geom.dwithin(a: Geom, b: Geom, radius: f64) -> bool fails { RelateError } {
+    if !a.is_finite || !b.is_finite || !radius.is_finite() { fail .NonFinite }
+    if radius < 0.0 || a.xs.is_empty() || b.xs.is_empty() { return false }
+    let u = a.elems[0].envelope
+    let v = b.elems[0].envelope
+    if u.x0 - v.x1 > radius || v.x0 - u.x1 > radius || u.y0 - v.y1 > radius || v.y0 - u.y1 > radius { return false }
+    if a.intersects(b)? { return true }
+    if radius == 0.0 { return false }
+    let s = proximity(.Radius, radius)
+    s.unit = std.num.min(unit_of(radius), std.num.min(measure_unit(a), measure_unit(b)))
+    let r = big(radius, s.unit)
+    s.num = r.mul(r)
+    nearest_vertex_to_edge(a, b, true, mut s)
+    if !s.done { nearest_vertex_to_edge(b, a, false, mut s) }
+    s.done
+}
+
+/// A component lying inside a polygon need never cross its boundary.
+priv fn contained_vertex(a: Geom, b: Geom) -> Option<Point> fails { NonFinite } {
+    for j in 0..b.elems.len() {
+        if b.elems[j].kind != .Polygon || b.elems[j].is_empty { continue }
+        for r in a.rings {
+            if r.count == 0 { continue }
+            let p = point_at(a, r.first)
+            if locate_in_polygon(b, .None, j, p)? != .Exterior { return .Some(p) }
+        }
+    }
+    .None
+}
+
+priv fn shared_on_edge(a: Point, b: Point, g: Geom, t: Tree, n: u64) -> Option<Point> fails { NonFinite, RelateError } {
+    let node = t.nodes[n]
+    if !rects_meet(chain_envelope(a, b), node.envelope) { return .None }
+    if !node.is_leaf {
+        for i in node.first..node.end {
+            let found = shared_on_edge(a, b, g, t, i)?
+            if found is .Some(_) { return found }
+        }
+        return .None
+    }
+    let (c, d) = edge_at(g, node.first)
+    match meeting_kind(a, b, c, d)? {
+        .Apart => .None,
+        .Touch { at } => .Some(at),
+        .Overlap { from_point, .. } => .Some(from_point),
+        .Proper { .. } => {
+            let unit = least_unit([a, b, c, d])
+            .Some(center_of(ratio(crossing_spot(a, b, c, d), unit), 1, unit)?)
+        }
+    }
+}
+
+priv fn common_point(a: Geom, b: Geom) -> Option<Point> fails { NonFinite, RelateError } {
+    if a.xs.len() == 1 { return .Some(point_at(a, 0)) }
+    if b.xs.len() == 1 { return .Some(point_at(b, 0)) }
+    if contained_vertex(a, b)? is .Some(p) { return .Some(p) }
+    if contained_vertex(b, a)? is .Some(p) { return .Some(p) }
+    let t = distance_tree(b, true)
+    for r in a.rings {
+        if r.count == 0 { continue }
+        let n = std.num.max(r.count - 1, 1)
+        for j in r.first..r.first + n {
+            let end = if r.count == 1 { j } else { j + 1 }
+            let hit = shared_on_edge(point_at(a, j), point_at(a, end), b, t, t.nodes.len() - 1)?
+            if hit is .Some(_) { return hit }
+        }
+    }
+    .None
+}
+
+@derive(Copy)
+priv struct Candidate { priv p: Point, priv a: Point, priv b: Point, priv reverse: bool }
+
+priv fn foot(c: Candidate) -> Point fails { RelateError } {
+    if same(c.a, c.b) { return c.a }
+    let unit = least_unit([c.p, c.a, c.b])
+    let ax = big(c.a.x, unit)
+    let ay = big(c.a.y, unit)
+    let m = projection(c.p, c.a, c.b, unit)
+    if big_sign(m.dot) <= 0 { return c.a }
+    let w = m.square
+    if big_sign(w.sub(m.dot)) <= 0 { return c.b }
+    let x = ax.mul(w).add(m.dx.mul(m.dot))
+    let y = ay.mul(w).add(m.dy.mul(m.dot))
+    center_of(Ratio { x, y, w }, 1, unit)?
+}
+
+/// One closest pair in argument order. Intersecting shapes share a point. Empty input gives None.
+pub fn Geom.nearest_points(a: Geom, b: Geom) -> Option<(Point, Point)> fails { RelateError } {
+    if !a.is_finite || !b.is_finite { fail .NonFinite }
+    if a.xs.is_empty() || b.xs.is_empty() { return .None }
+    if a.intersects(b)? {
+        let shared = try { common_point(a, b)? } catch { NonFinite { .. } => fail RelateError.NonFinite, _ => ?, }
+        let .Some(q) = shared else { fail .Degenerate }
+        return .Some((q, q))
+    }
+    let s = proximity(.Pair, std.f64.INFINITY)
+    s.unit = std.num.min(measure_unit(a), measure_unit(b))
+    nearest_vertex_to_edge(a, b, true, mut s)
+    nearest_vertex_to_edge(b, a, false, mut s)
+    let .Some(c) = s.closest else { fail .Degenerate }
+    let q = foot(c)?
+    .Some(if c.reverse { (q, c.p) } else { (c.p, q) })
 }

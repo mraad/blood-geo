@@ -22,8 +22,17 @@ let matrix = road.relate(parcel)?                 // "101FF0212"
 let is_match = road.relates_as(parcel, "T*T***T**")?
 ```
 
+For WKB from a file or network, use the [ingestion policy checker](docs/guide.md#geometry-ingestion)
+before a join. Strict mode rejects invalid records. Audit reports problems
+without returning geometry. Quarantine lets you set bad rows aside, and
+repair can return a different geometry type. See the
+[worked example and expected statuses](docs/guide.md#read-the-policy-report).
+
 | To do this | Use |
 |---|---|
+| Wrap all parts in their smallest convex shape | [`convex_hull`](docs/guide.md#convex-hull) |
+| Get one closest pair of coordinates | [`nearest_points`](docs/guide.md#proximity) |
+| Test an inclusive distance limit | [`dwithin`](docs/guide.md#proximity) |
 | Measure a shape or the gap between two shapes | [`area`, `length`, `perimeter`, `centroid`, `distance`](docs/guide.md#planar-measurements) |
 | Export a constructed or repaired shape | [`to_wkb`, `to_wkb_ordered`](docs/guide.md#write-wkb) |
 | Read a record with a size and complexity budget | [`Geom.from_wkb_limited`](docs/guide.md#bound-a-wkb-record) |
@@ -33,8 +42,9 @@ let is_match = road.relates_as(parcel, "T*T***T**")?
 | Find the points in a shape, without a geometry for each point | `contains_point(x, y)` on a prepared shape |
 | Find the pairs of two lists that fit a question | `geo.join`, or `geo.par_join` on threads |
 | Check the range of the coordinates, or the OGC rules | `fits`, `is_valid` |
+| Apply strict, repair, audit or quarantine policy to WKB | [`ingest_wkb`](docs/guide.md#geometry-ingestion) |
 | Find the first broken rule and its location in the geometry | [`validation_issue`](docs/guide.md#find-a-validation-problem) |
-| Make a valid shape from an invalid one. No other call does this | `repair` |
+| Make a valid shape from an invalid one | `repair` |
 
 It reads and writes 2D WKB in either byte order, including empty and invalid shapes. Predicates are exact on valid shapes. Planar measurements round to `f64`. Invalid shapes have no exact answer: `geo`
 uses the method of JTS and GEOS. If the answer needs a NaN or an infinity, the call fails with `RelateError`.
@@ -85,7 +95,26 @@ examples/run.sh                 # builds the examples and checks their output
 ~/.local/blood/blood test geo   # the unit tests
 ```
 
-Version **0.5.4** adds [planar measurements](docs/guide.md#planar-measurements). Use `length()` for linework and
+Version **0.5.9** computes two polygon edges at a time and checks the rounding of each
+centroid coordinate. See the [algorithm](docs/moments.md) and [measurements](results/zones/centroid.md).
+
+Version **0.5.8** checks local area and centroid estimates against rounding boundaries.
+Holes and multiple polygons now retry only the rings that need integer arithmetic.
+See the [accuracy argument and examples](docs/moments.md) and the [benchmark results](results/zones/local.md).
+
+Version **0.5.7** reduces the products needed for single-shell area and centroid.
+See the [accuracy checks and timings](results/zones/moments.md) for the comparison with 0.5.6.
+
+Version **0.5.6** accelerates [polygon measurements](docs/guide.md#planar-measurements) with exact fallback
+and filters [convex hull](docs/guide.md#convex-hull) candidates before sorting.
+See the [96-zone comparison with BloodGeo and GEOS](results/zones/README.md) for timings and exact checks.
+
+Version **0.5.5** adds [convex hulls](docs/guide.md#convex-hull), indexed distance,
+[`dwithin` and `nearest_points`](docs/guide.md#proximity). The CSV example keeps existing result permissions.
+Run `bench/measures.sh 7` to compare the geometry methods with GEOS on the same inputs.
+[Measurement results](results/measures.md) include both macOS and Linux ARM64.
+
+Version **0.5.4** added [planar measurements](docs/guide.md#planar-measurements). Use `length()` for linework and
 `perimeter()` to include polygon shells and holes. Run `blood test smoke` to compare measurements with GEOS.
 
 Version **0.5.3** added [WKB budgets](docs/guide.md#bound-a-wkb-record), [validation diagnostics](docs/guide.md#find-a-validation-problem)
