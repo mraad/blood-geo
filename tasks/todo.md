@@ -22,5 +22,7 @@
 - [x] `geo` 0.5.1: works as a Git package in another project, with `caps: [.Scheduler]`
 - [x] `geo` 0.5.2: parts in a random order, two shapes with many parts, and many edges in one point (`results/many-parts.md`)
 - [x] `parity/repair.sh 90000 251230` reported 1 mismatch, but `geo` was right. The hole had a NaN, so GEOS gave no distance and the judge didn't see the spike
+- [x] `geo` 0.5.3: WKB limits, validation diagnostics and WKB output (`docs/guide.md`)
+- [ ] Investigate the repair difference for seed 53101, block nonfinite.12000, case 532 A (`docs/known.md`)
 - [ ] The times of 0.3.0 on Linux and Windows
 - [ ] The times of `is_valid` and `repair` against GEOS

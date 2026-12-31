@@ -1,4 +1,4 @@
-/// Reads WKB (Well-Known Binary) of all 2D types, little-endian. The bytes can come from outside.
+/// Reads and writes WKB (Well-Known Binary) of all 2D types, little-endian. The bytes can come from outside.
 namespace geo
 
 /// Inclusive totals for one WKB record, including all members of a collection.
@@ -93,4 +93,65 @@ pub fn Geom.from_wkb_limited(b: [u8], limits: WkbLimits) -> Geom fails { Error }
     add_geometry(b, mut at, mut to, limits)?
     if at != b.len() { fail .BadLength }
     Builder.finish(move to)?
+}
+
+priv fn wkb_code(kind: Kind) -> u32 {
+    match kind {
+        .Point => 1,
+        .Line | .LinearRing => 2,
+        .Polygon => 3,
+        .MultiPoint => 4,
+        .MultiLine => 5,
+        .MultiPolygon => 6,
+        .Collection => 7,
+    }
+}
+
+priv fn write_count(mut out: std.bytes.Bytes, count: u64) fails { Error } {
+    if count > std.u32.MAX.to_u64() { fail .BadCount }
+    out.push_u32_le(count.to_u32())
+}
+
+/// Little-endian 2D WKB. A standalone linear ring becomes a line.
+pub fn Geom.to_wkb(g: Geom) -> std.bytes.Bytes fails { Error } {
+    let out = std.bytes.Bytes.new()
+    // Elements already follow WKB order. Skip grandchildren when counting members.
+    for i in 0..g.elems.len() {
+        let e = g.elems[i]
+        out.push_byte(1)
+        out.push_u32_le(wkb_code(e.kind))
+        if e.kind.is_container() {
+            let count: u64 = 0
+            let child = i + 1
+            while child < e.end {
+                count += 1
+                child = g.elems[child].end
+            }
+            write_count(mut out, count)?
+            continue
+        }
+        if e.kind == .Polygon {
+            if e.is_empty && e.ring_count == 1 {
+                out.push_u32_le(0)
+                continue
+            }
+            write_count(mut out, e.ring_count)?
+        }
+        for r in g.rings[e.first_ring..e.first_ring + e.ring_count] {
+            if e.kind != .Point {
+                write_count(mut out, r.count)?
+            } else if r.count == 0 {
+                out.push_u64_le(std.f64.NAN.to_bits())
+                out.push_u64_le(std.f64.NAN.to_bits())
+            } else if g.xs[r.first].is_nan() && g.ys[r.first].is_nan() {
+                // This pair is reserved for POINT EMPTY.
+                fail .NotFinite
+            }
+            for v in r.first..r.first + r.count {
+                out.push_u64_le(g.xs[v].to_bits())
+                out.push_u64_le(g.ys[v].to_bits())
+            }
+        }
+    }
+    out
 }

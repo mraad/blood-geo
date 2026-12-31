@@ -39,3 +39,18 @@ goes around a point in the difference. These cases aren't mismatches, and the ou
 | "OutOfRange" | An invalid geometry with extreme coordinates | Often a wrong area | `RepairError.OutOfRange` |
 
 Left out: curves, and texts that GEOS can't read.
+
+### Unresolved repair difference
+
+With Blood 0.0.28 and GEOS 3.15.1, `parity/repair.sh 90000 53101` reports one area difference.
+In block `nonfinite.12000`, case 532 A has a nearly collapsed shell and a hole outside it.
+GEOS returns an empty polygon and `geo` returns a multipolygon. Version 0.5.2 and the 0.5.3 validation
+code produced identical repair bytes for all 3,000 pairs in this block. The cause is still open.
+
+After `parity/relate.sh` and `parity/repair.sh` have built their programs, replay just this block with
+
+```sh
+target/relate/oracle gen 53101 12000 3000 nonfinite > target/replay.cases
+target/repair/ours repair < target/replay.cases > target/replay.repair
+target/repair/judge target/replay.cases target/replay.repair
+```

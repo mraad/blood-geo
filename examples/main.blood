@@ -93,6 +93,9 @@ priv fn repair() needs { std.sys.Stdio } fails { geo.Error, geo.RelateError, geo
         std.sys.Stdio.write_out("bow tie issue: $issue\n")?
     }
     let fixed = bow_tie.repair()?
+    let encoded = fixed.to_wkb()?
+    let restored = geo.Geom.from_wkb(encoded.view_of())?
+    std.sys.Stdio.write_out("WKB round trip: same shape ${restored.equals(fixed)?}\n")?
     std.sys.Stdio.write_out("bow tie: in range ${bow_tie.fits(degrees)}, valid ${bow_tie.is_valid()?}\n")?
     std.sys.Stdio.write_out("repaired: ${fixed.elems()[0].kind}, valid ${fixed.is_valid()?}\n")?
 }

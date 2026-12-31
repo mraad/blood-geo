@@ -36,7 +36,8 @@ let parcel = geo.Geom.from_wkb(bytes)?
 
 ### Bound a WKB record
 
-Use a budget when the bytes come from a client. For example, this accepts a single point but refuses a collection.
+Use a budget when the bytes come from a client. This budget fits a single point. A collection with a member exceeds the element limit.
+An empty collection or line can fit too. Check `tree.elems()[0].kind` if your application requires a point.
 
 ```blood
 let limits = geo.WkbLimits { max_bytes: 21, max_elements: 1, max_rings: 1, max_vertices: 1, max_depth: 1 }
@@ -53,7 +54,7 @@ include the new variant. Bound the input before buffering it, too. These limits 
 
 ### Build from coordinates
 
-Start from coordinates. In a polygon the shell comes first and then the holes, and the last vertex of a ring repeats the first:
+In a polygon, give the shell first and then the holes. Repeat the first vertex to close each ring.
 
 ```blood
 let b = geo.Builder.new()
@@ -66,6 +67,27 @@ let parcel = geo.Builder.finish(move b)?
 
 Collections nest, up to 64 levels: call `begin` for a member before the `end` of its container. Invalid geometries, such as a bow tie, are accepted.
 They have no exact answer, and get that of the method of JTS and GEOS.
+
+### Write WKB
+
+The writer and the limited reader require version 0.5.3 or later. The writer returns an owned `std.bytes.Bytes`. Use `view_of()` to pass the bytes to a reader or a database driver.
+Here the input is a self-crossing polygon. Repair produces two triangles in a multipolygon.
+
+```blood
+let fixed = bow_tie.repair()?
+let encoded = fixed.to_wkb()?
+let restored = geo.Geom.from_wkb(encoded.view_of())?
+std.sys.Stdio.write_out("WKB round trip: same shape ${restored.equals(fixed)?}\n")?
+```
+
+Call `to_wkb()` on the original shape to keep it unchanged. Writing does no validation, repair or reprojection.
+Each geometry has a little-endian header and a 2D type code. Collections keep their member order.
+Coordinates keep their original double-precision bits. There is no SRID, Z or M.
+
+- A polygon with just an empty shell uses zero rings. A container with empty members keeps them. A container without members uses a count of zero.
+- An empty point uses two NaNs. A nonempty point built with two NaNs fails with `Error.NotFinite` because the reader would treat it as empty.
+- WKB has no standalone linear ring. The writer encodes it as a closed LineString. Polygon rings stay rings.
+- Each count must fit an unsigned 32-bit integer. A larger count gives `Error.BadCount` instead of truncating the output.
 
 ## Ask a question
 

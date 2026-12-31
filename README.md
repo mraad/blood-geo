@@ -24,6 +24,7 @@ let is_match = road.relates_as(parcel, "T*T***T**")?
 
 | To do this | Use |
 |---|---|
+| Export a constructed or repaired shape | [`to_wkb`](docs/guide.md#write-wkb) |
 | Read a record with a size and complexity budget | [`Geom.from_wkb_limited`](docs/guide.md#bound-a-wkb-record) |
 | Ask one question about two shapes | `intersects`, `disjoint`, `equals`, `touches`, `crosses`, `within`, `contains`, `overlaps`, `covers`, `covered_by` |
 | Get the full DE-9IM matrix, or compare it with a pattern | `relate`, `relates_as` |
@@ -34,7 +35,7 @@ let is_match = road.relates_as(parcel, "T*T***T**")?
 | Find the first broken rule and its location in the geometry | [`validation_issue`](docs/guide.md#find-a-validation-problem) |
 | Make a valid shape from an invalid one. No other call does this | `repair` |
 
-It reads all 2D types from WKB, also empty and invalid ones. For valid shapes the answer is exact. Invalid shapes have no exact answer: `geo`
+It reads and writes little-endian 2D WKB, including empty and invalid shapes. For valid shapes the answer is exact. Invalid shapes have no exact answer: `geo`
 uses the method of JTS and GEOS. If the answer needs a NaN or an infinity, the call fails with `RelateError`.
 
 ## Results
@@ -83,7 +84,11 @@ examples/run.sh                 # builds the examples and checks their output
 ~/.local/blood/blood test geo   # the unit tests
 ```
 
-The version of the library is 0.5.2. Shapes with thousands of parts are much faster if the parts come in a random order, or if both shapes have many. Many edges
+Version **0.5.3** adds [WKB budgets](docs/guide.md#bound-a-wkb-record), [validation diagnostics](docs/guide.md#find-a-validation-problem)
+and [WKB output](docs/guide.md#write-wkb). Existing calls to `from_wkb` and `is_valid` still work.
+If you match every case of `geo.Error`, add `LimitExceeded`.
+
+In 0.5.2, shapes with thousands of parts became much faster if the parts come in a random order, or if both shapes have many. Many edges
 that meet in one point no longer take gigabytes ([results/many-parts.md](results/many-parts.md)). The answers are those of 0.5.1.
 
 0.5.1 works as a Git package in another project ([docs/guide.md](docs/guide.md)), and 0.4.0 and 0.5.0 didn't: they use threads in

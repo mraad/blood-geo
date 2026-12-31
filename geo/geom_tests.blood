@@ -154,3 +154,46 @@ test "WKB budgets include nested members and empty rings" {
         assert (try Geom.from_wkb_limited(b.view_of(), cap)).err() == .Some(.LimitExceeded)
     }
 }
+
+test "WKB preserves nested members, empty points, holes and lines" {
+    let b = mixed()
+    let encoded = Geom.from_wkb(b.view_of())?.to_wkb()?
+    assert encoded.view_of() == b.view_of()
+    let deep = nested(MAX_DEPTH)
+    assert Geom.from_wkb(deep.view_of())?.to_wkb()?.view_of() == deep.view_of()
+    for code in 2..=7u32 {
+        let empty = std.bytes.Bytes.new()
+        header(mut empty, code, 0)
+        assert Geom.from_wkb(empty.view_of())?.to_wkb()?.view_of() == empty.view_of()
+    }
+}
+
+test "WKB uses line type for a linear ring and reserves two NaNs for an empty point" {
+    let ring = built(.LinearRing, [0.0, 0.0, 1.0, 1.0, 2.0, 0.0, 0.0, 0.0])?
+    let bytes = ring.to_wkb()?
+    let line = Geom.from_wkb(bytes.view_of())?
+    assert line.elems()[0].kind == .Line && line.xs() == ring.xs() && line.ys() == ring.ys()
+    let ambiguous = built(.Point, [std.f64.NAN, std.f64.NAN])?
+    assert (try ambiguous.to_wkb()).err() == .Some(.NotFinite)
+    let out = std.bytes.Bytes.new()
+    assert (try write_count(mut out, 4294967296)).err() == .Some(.BadCount)
+}
+
+test "WKB of a repaired multipolygon can be read back" {
+    let fixed = shape(.Polygon, [bow_tie()])?.repair()?
+    let bytes = fixed.to_wkb()?
+    let back = Geom.from_wkb(bytes.view_of())?
+    assert back.elems()[0].kind == .MultiPolygon && back.is_valid()? && back.equals(fixed)?
+}
+
+test "WKB of a multiline matches GEOS for one line and an empty member" {
+    let expected = std.bytes.Bytes.new()
+    let _ = expected.push_hex_decoded("01050000000200000001020000000200000000000000000000000000000000000000000000000000F03F0000000000000040010200000000000000")?
+    let b = Builder.new()
+    b.begin(.MultiLine)?
+    add(mut b, .Line, [[0.0, 0.0, 1.0, 2.0]])?
+    add(mut b, .Line, [])?
+    b.end()?
+    let bytes = Builder.finish(move b)?.to_wkb()?
+    assert bytes.view_of() == expected.view_of()
+}
