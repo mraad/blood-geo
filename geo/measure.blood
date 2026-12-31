@@ -64,12 +64,51 @@ priv fn polygon_moments(g: Geom, unit: u64, center: bool) -> Ratio {
     total
 }
 
+// TwoSum passes every rounding residual to the next slot. A full expansion means retry with integers.
+@derive(Copy)
+priv struct Expansion { priv hi: f64, priv mid: f64, priv lo: f64 }
+
+@inline
+priv fn two_sum(mut a: f64, b: f64) -> f64 {
+    let s = a + b
+    let u = s - a
+    let error = (a - (s - u)) + (b - u)
+    a = s
+    error
+}
+
+@inline
+priv fn accumulate(mut s: Expansion, term: f64) -> bool {
+    let e = two_sum(mut s.hi, term)
+    if e == 0.0 { return true }
+    let f = two_sum(mut s.mid, e)
+    f == 0.0 || two_sum(mut s.lo, f) == 0.0
+}
+
+@inline
+priv fn add_product(mut s: Expansion, x: f64, y: f64) -> bool {
+    let p = dd_mul(dd(x), dd(y))
+    accumulate(mut s, p.hi) && (p.lo == 0.0 || accumulate(mut s, p.lo))
+}
+
+priv fn expanded_area(g: Geom) -> Option<f64> fails { RelateError } {
+    if !g.is_moderate || g.elems.len() != 1 || g.elems[0].kind != .Polygon || g.rings.len() != 1 { return .None }
+    let s = Expansion { hi: 0.0, mid: 0.0, lo: 0.0 }
+    for i in 1..g.xs.len() {
+        if !add_product(mut s, g.xs[i - 1], g.ys[i]) || !add_product(mut s, -g.ys[i - 1], g.xs[i]) { return .None }
+    }
+    if s.mid == 0.0 && s.lo == 0.0 { return .Some(s.hi.abs() * 0.5) }
+    let unit = std.num.min(unit_of(s.hi), std.num.min(unit_of(s.mid), unit_of(s.lo)))
+    let w = big(s.hi, unit).add(big(s.mid, unit)).add(big(s.lo, unit))
+    .Some(coordinate(w.abs(), std.bigint.BigInt.one(), unit.to_i64() - 1076)?)
+}
+
 /// Sum of polygon areas in square coordinate units.
 pub fn Geom.area(g: Geom) -> f64 fails { RelateError } {
     if !g.is_finite { fail .NonFinite }
+    if expanded_area(g)? is .Some(a) { return a }
     let unit = measure_unit(g)
-    let (a, shift) = leading(polygon_moments(g, unit, false).w)
-    scaled_value(a, shift + 2 * (unit.to_i64() - 1075) - 1)
+    coordinate(polygon_moments(g, unit, false).w, std.bigint.BigInt.one(), 2 * (unit.to_i64() - 1075) - 1)?
 }
 
 priv fn span(a: Point, b: Point) -> f64 { std.f64.hypot(a.x - b.x, a.y - b.y) }
@@ -100,14 +139,14 @@ pub fn Geom.length(g: Geom) -> f64 fails { RelateError } { path_length(g, false)
 pub fn Geom.perimeter(g: Geom) -> f64 fails { RelateError } { path_length(g, true)? }
 
 /// Round the quotient once. Rounding both large integers first can move a point off a vertical or horizontal edge.
-priv fn coordinate(n: std.bigint.BigInt, w: std.bigint.BigInt, unit: u64) -> f64 fails { RelateError } {
+priv fn coordinate(n: std.bigint.BigInt, w: std.bigint.BigInt, power: i64) -> f64 fails { RelateError } {
     if n.is_zero() { return 0.0 }
     let a = n.abs()
     let b = w.abs()
     let e = a.bit_len().to_i64() - b.bit_len().to_i64()
     // Align the leading bits, then keep 53 significant bits down to the subnormal grid.
     if e < 0 { a = a.shl((-e).to_u64()) } else { b = b.shl(e.to_u64()) }
-    let k = e + unit.to_i64() - 1075
+    let k = e + power
     let bits = std.num.min(if big_sign(a.sub(b)) < 0 { 53i64 } else { 52i64 }, k + 1074)
     if bits < 0 { b = b.shl((-bits).to_u64()) } else { a = a.shl(bits.to_u64()) }
     let .Ok((q, r)) = try a.div_rem(b) else { fail .Degenerate }
@@ -119,7 +158,8 @@ priv fn coordinate(n: std.bigint.BigInt, w: std.bigint.BigInt, unit: u64) -> f64
 
 priv fn center_of(m: Ratio, factor: u64, unit: u64) -> Point fails { RelateError } {
     let w = m.w.mul(std.bigint.BigInt.from_u64(factor))
-    Point { x: coordinate(m.x, w, unit)?, y: coordinate(m.y, w, unit)? }
+    let power = unit.to_i64() - 1075
+    Point { x: coordinate(m.x, w, power)?, y: coordinate(m.y, w, power)? }
 }
 
 /// Area-weighted, then length-weighted, then the mean of points. None for an empty geometry.

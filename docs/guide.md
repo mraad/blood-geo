@@ -156,8 +156,10 @@ segment midpoints by length. If all segments have zero length, it averages the p
 line or ring as one point. A standalone linear ring counts as linework.
 
 **Precision and cost.** All methods reject NaN and infinity with `RelateError.NonFinite`. Check validity before
-measuring invalid polygons. Measurements do no repair or union. The polygon sums use integer arithmetic to
-preserve small differences at large coordinates. Lengths use a scaled hypotenuse and compensated addition.
+measuring invalid polygons. Measurements do no repair or union. For a single shell with moderate coordinates, area keeps
+each product and addition residual in three floating-point slots. If a residual does not fit, the entire
+sum restarts with integers. Holes, collections and extreme coordinates use integers directly. Both paths
+round once, so a unit square at (1e12, 1e12) still has area 1. Lengths use a scaled hypotenuse and compensated addition.
 Results round to `f64` and can overflow to infinity or underflow to zero. Use `intersects` for a topological decision.
 
 Area, length, perimeter and centroid take linear passes over the geometry. Distance checks `intersects` first

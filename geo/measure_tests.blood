@@ -93,3 +93,24 @@ test "small translated areas and centroids survive extreme scales" {
     let .Some(mid) = huge.centroid()? else { assert false; return }
     assert mid.x == 0.0 && mid.y == 1.0
 }
+
+test "expanded area matches integer shoelace even under cancellation" {
+    for xy in [box_ring(1e12, 1e12, 1e12 + 1.0, 1e12 + 1.0), box_ring(-0.3, 0.1, 0.7, 1.1)] {
+        let g = shape(.Polygon, [xy.clone()])?
+        let unit = measure_unit(g)
+        let expected = coordinate(polygon_moments(g, unit, false).w, std.bigint.BigInt.one(), 2 * (unit.to_i64() - 1075) - 1)?
+        assert expanded_area(g)? == .Some(expected) && g.area()? == expected
+    }
+    let tiny = shape(.Polygon, [box_ring(0.0, 0.0, 1e-160, 1e-160)])?
+    assert expanded_area(tiny)? == .None && tiny.area()? == 1e-320
+}
+
+test "a contribution below the top hundred bits breaks a midpoint tie" {
+    let b = Builder.new()
+    b.begin(.Collection)?
+    for height in [1.0f64, 1.1102230246251565e-16, 1e-40] {
+        add(mut b, .Polygon, [box_ring(0.0, 0.0, 1.0, height)])?
+    }
+    b.end()?
+    assert Builder.finish(move b)?.area()? == 1.0000000000000002
+}
