@@ -63,7 +63,8 @@ priv fn wkb() needs { std.sys.Stdio } fails { geo.Error, geo.RelateError, std.sy
     b.push_u32_le(1)
     b.push_u64_le(2.0f64.to_bits())
     b.push_u64_le(3.0f64.to_bits())
-    let tree = geo.Geom.from_wkb(b.view_of())?
+    let limits = geo.WkbLimits { max_bytes: 21, max_elements: 1, max_rings: 1, max_vertices: 1, max_depth: 1 }
+    let tree = geo.Geom.from_wkb_limited(b.view_of(), limits)?
     let is_inside = park()?.contains(tree)?
     std.sys.Stdio.write_out("wkb: the tree is in the park: $is_inside\n")?
     match try geo.Geom.from_wkb(b.view_of()[..20]) {

@@ -1,6 +1,16 @@
 /// Reads WKB (Well-Known Binary) of all 2D types, little-endian. The bytes can come from outside.
 namespace geo
 
+/// Inclusive totals for one WKB record, including all members of a collection.
+@derive(Copy)
+pub struct WkbLimits {
+    pub max_bytes: u64,
+    pub max_elements: u64,
+    pub max_rings: u64,
+    pub max_vertices: u64,
+    pub max_depth: u64,
+}
+
 priv fn f64_at(b: [u8], at: u64) -> f64 { std.f64.from_bits(std.bytes.load_u64_le(b, at)) }
 
 priv fn next_u32(b: [u8], mut at: u64) -> u32 fails { Error } {
@@ -11,8 +21,9 @@ priv fn next_u32(b: [u8], mut at: u64) -> u32 fails { Error } {
 }
 
 /// One ring of `count` vertices.
-priv fn add_ring(b: [u8], mut at: u64, mut to: Builder, count: u64) fails { Error } {
+priv fn add_ring(b: [u8], mut at: u64, mut to: Builder, limits: WkbLimits, count: u64) fails { Error } {
     if (b.len() - at) / 16 < count { fail .BadLength }
+    if count > limits.max_vertices - to.g.xs.len() { fail .LimitExceeded }
     to.ring()?
     for _ in 0..count {
         to.vertex(f64_at(b, at), f64_at(b, at + 8))?
@@ -34,27 +45,31 @@ priv fn kind_of(code: u32) -> Kind fails { Error } {
 }
 
 /// [[Builder.begin]] limits the recursion.
-priv fn add_geometry(b: [u8], mut at: u64, mut to: Builder) fails { Error } {
+priv fn add_geometry(b: [u8], mut at: u64, mut to: Builder, limits: WkbLimits) fails { Error } {
     if at == b.len() { fail .BadLength }
     if b[at] != 1 { fail .NotSupported }
     at += 1
     let kind = kind_of(next_u32(b, mut at)?)?
+    if to.g.elems.len() >= limits.max_elements || MAX_DEPTH - to.room >= limits.max_depth { fail .LimitExceeded }
     to.begin(kind)?
+    // Even an empty point, line or polygon occupies one ring in Builder.end.
+    if !kind.is_container() && to.g.rings.len() >= limits.max_rings { fail .LimitExceeded }
     if kind == .Point {
         if b.len() - at < 16 { fail .BadLength }
         // WKB has no empty point. Two NaN values are the usual sign for it.
-        if f64_at(b, at).is_nan() && f64_at(b, at + 8).is_nan() { at += 16 } else { add_ring(b, mut at, mut to, 1)? }
+        if f64_at(b, at).is_nan() && f64_at(b, at + 8).is_nan() { at += 16 } else { add_ring(b, mut at, mut to, limits, 1)? }
     } else {
         let count = next_u32(b, mut at)?.to_u64()
         if kind == .Line {
-            add_ring(b, mut at, mut to, count)?
+            add_ring(b, mut at, mut to, limits, count)?
         } else {
             for _ in 0..count {
                 if kind == .Polygon {
+                    if to.g.rings.len() >= limits.max_rings { fail .LimitExceeded }
                     let n = next_u32(b, mut at)?.to_u64()
-                    add_ring(b, mut at, mut to, n)?
+                    add_ring(b, mut at, mut to, limits, n)?
                 } else {
-                    add_geometry(b, mut at, mut to)?
+                    add_geometry(b, mut at, mut to, limits)?
                 }
             }
         }
@@ -64,9 +79,18 @@ priv fn add_geometry(b: [u8], mut at: u64, mut to: Builder) fails { Error } {
 
 /// The geometry that all of `b` describes.
 pub fn Geom.from_wkb(b: [u8]) -> Geom fails { Error } {
+    Geom.from_wkb_limited(b, WkbLimits {
+        max_bytes: std.u64.MAX, max_elements: std.u64.MAX, max_rings: std.u64.MAX,
+        max_vertices: std.u64.MAX, max_depth: std.u64.MAX,
+    })?
+}
+
+/// Like [[Geom.from_wkb]], with a budget checked before growing each array.
+pub fn Geom.from_wkb_limited(b: [u8], limits: WkbLimits) -> Geom fails { Error } {
+    if b.len() > limits.max_bytes { fail .LimitExceeded }
     let to = Builder.new()
     let at: u64 = 0
-    add_geometry(b, mut at, mut to)?
+    add_geometry(b, mut at, mut to, limits)?
     if at != b.len() { fail .BadLength }
     Builder.finish(move to)?
 }

@@ -24,6 +24,7 @@ let is_match = road.relates_as(parcel, "T*T***T**")?
 
 | To do this | Use |
 |---|---|
+| Read a record with a size and complexity budget | [`Geom.from_wkb_limited`](docs/guide.md#bound-a-wkb-record) |
 | Ask one question about two shapes | `intersects`, `disjoint`, `equals`, `touches`, `crosses`, `within`, `contains`, `overlaps`, `covers`, `covered_by` |
 | Get the full DE-9IM matrix, or compare it with a pattern | `relate`, `relates_as` |
 | Ask many questions about one shape, also from many threads | `geo.Geom.prepare` |

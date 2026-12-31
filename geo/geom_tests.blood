@@ -139,3 +139,18 @@ test "a line of NaN values has an infinite envelope, and is not finite" {
     let big = built(.Point, [1e60, 0.0])?
     assert big.is_finite() && !big.is_moderate()
 }
+
+test "WKB budgets include nested members and empty rings" {
+    let b = mixed()
+    let limits = WkbLimits { max_bytes: b.view_of().len(), max_elements: 6, max_rings: 5, max_vertices: 5, max_depth: 3 }
+    assert Geom.from_wkb_limited(b.view_of(), limits)?.elems().len() == 6
+    for i in 0..5 {
+        let cap = limits
+        if i == 0 { cap.max_bytes -= 1 }
+        if i == 1 { cap.max_elements -= 1 }
+        if i == 2 { cap.max_rings -= 1 }
+        if i == 3 { cap.max_vertices -= 1 }
+        if i == 4 { cap.max_depth -= 1 }
+        assert (try Geom.from_wkb_limited(b.view_of(), cap)).err() == .Some(.LimitExceeded)
+    }
+}

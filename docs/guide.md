@@ -34,7 +34,26 @@ From WKB, the binary format of databases and of GEOS:
 let parcel = geo.Geom.from_wkb(bytes)?
 ```
 
-Or from coordinates. In a polygon the shell comes first and then the holes, and the last vertex of a ring repeats the first:
+### Bound a WKB record
+
+Use a budget when the bytes come from a client. For example, this accepts a single point but refuses a collection.
+
+```blood
+let limits = geo.WkbLimits { max_bytes: 21, max_elements: 1, max_rings: 1, max_vertices: 1, max_depth: 1 }
+let tree = geo.Geom.from_wkb_limited(bytes, limits)?
+```
+
+Each limit is inclusive. Zero allows none. The root counts as one element at depth one. All members share the same
+budget. A point or line uses one ring slot, as does an empty polygon. Each shell and hole counts separately.
+A closing vertex counts again. An empty point uses no vertices. The counts correspond to `elems()`, `rings()` and `xs()`.
+
+An exceeded budget gives `Error.LimitExceeded`. The hard depth limit of 64 still applies (`Error.TooDeep`).
+The ordinary `from_wkb` applies only the hard depth limit and format checks. If you match every `geo.Error` case,
+include the new variant. Bound the input before buffering it, too. These limits cover parsing, not later joins or repair.
+
+### Build from coordinates
+
+Start from coordinates. In a polygon the shell comes first and then the holes, and the last vertex of a ring repeats the first:
 
 ```blood
 let b = geo.Builder.new()

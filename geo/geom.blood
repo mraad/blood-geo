@@ -14,6 +14,8 @@ pub enum Error {
     BadLength,
     /// More than [[MAX_DEPTH]] geometries in each other.
     TooDeep,
+    /// A caller-supplied WKB budget was exceeded.
+    LimitExceeded,
     NotFinite,
     /// The first and last vertex of a ring differ. A NaN differs from itself.
     NotClosed,
