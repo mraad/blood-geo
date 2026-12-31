@@ -22,6 +22,12 @@ let matrix = road.relate(parcel)?                 // "101FF0212"
 let is_match = road.relates_as(parcel, "T*T***T**")?
 ```
 
+For WKB from a file or network, use the [ingestion policy checker](docs/guide.md#geometry-ingestion)
+before a join. Strict mode rejects invalid records. Audit reports problems
+without returning geometry. Quarantine lets you set bad rows aside, and
+repair can return a different geometry type. See the
+[worked example and expected statuses](docs/guide.md#read-the-policy-report).
+
 | To do this | Use |
 |---|---|
 | Wrap all parts in their smallest convex shape | [`convex_hull`](docs/guide.md#convex-hull) |

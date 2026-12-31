@@ -379,6 +379,43 @@ never move coordinates or reject a valid geometry.
   first, `incomplete` is true and a false `near` is inconclusive. This
   diagnostic does not test other records or guarantee agreement with GEOS.
 
+### Read the policy report
+
+Start in strict mode when a rejected record should stop a load. Use audit
+to count problems before importing a file. To keep loading the good rows,
+use quarantine and route each flagged row to a separate destination.
+
+The following check uses the same WKB bytes twice. Assume `bytes` holds
+the bow tie above and `policy` has the limits from the example. Both calls
+should report the same issue. Neither call changes the input.
+
+```blood
+policy.mode = .Audit
+let audit = geo.ingest_wkb(bytes.view_of(), policy)
+assert audit.status == .Audited && audit.geometry is .None
+assert audit.issue is .Some(.SelfIntersection { ring: 0 })
+
+policy.mode = .Quarantine
+let flagged = geo.ingest_wkb(bytes.view_of(), policy)
+assert flagged.status == .Quarantined && flagged.geometry is .None
+assert flagged.issue == audit.issue
+```
+
+| Input and mode | Expected report | What to do |
+|---|---|---|
+| Valid point, audit | `.Audited`, no error, no geometry | Count it as valid. |
+| Bow tie, quarantine | `.Quarantined` with a self-intersection | Save the ID, original WKB and issue together. |
+| Bow tie, repair | `.Repaired` with the original issue and a valid output | Check for a multipolygon before using it. |
+| Bow tie with a four-vertex budget, repair | `.Rejected` during decoding | Count the closing vertex. This ring needs five. |
+| Valid line with a small gap, strict | `.Accepted`, possibly `near` | Inspect the warning without changing the line. |
+
+Check the status first. An empty error field alone does not authorize use
+of a geometry. An invalid policy is a configuration error, even in
+quarantine mode. Correct the settings before processing more rows.
+
+The [CSV example](../examples/pip/main.blood) stops on the first bad row. The
+[repair example](../examples/main.blood) shows how to use a repaired record.
+
 ## Check and repair
 
 For an existing geometry, call the individual checks directly.
