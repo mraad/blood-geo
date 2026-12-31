@@ -59,7 +59,7 @@ priv fn add_geometry(b: [u8], mut at: u64, mut to: Builder, limits: WkbLimits) f
     }
     at += 1
     let kind = kind_of(next_u32(b, mut at, order)?)?
-    if to.g.elems.len() >= limits.max_elements || MAX_DEPTH - to.room >= limits.max_depth { fail .LimitExceeded }
+    if to.g.elems.len() >= limits.max_elements || to.depth >= limits.max_depth { fail .LimitExceeded }
     to.begin(kind)?
     // Even an empty point, line or polygon occupies one ring in Builder.end.
     if !kind.is_container() && to.g.rings.len() >= limits.max_rings { fail .LimitExceeded }

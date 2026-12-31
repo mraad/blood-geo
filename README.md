@@ -95,7 +95,7 @@ that meet in one point no longer take gigabytes ([results/many-parts.md](results
 `par_join` and `Boxes.par_of`, but didn't ask for them. A package that uses `geo` now has to grant `caps: [.Scheduler]`. The answers are those of 0.5.0.
 
 In 0.5.0, a point in a prepared shape with thousands of parts or holes is found much faster, and so is the repair of such a shape
-([results/many-parts.md](results/many-parts.md)). `Builder` refuses more than 64 levels, as `from_wkb` does. The type `Polygon`, which rounded, is gone from the library.
+([results/many-parts.md](results/many-parts.md)). The [depth limit](docs/guide.md#bound-a-wkb-record) applies to both the builder and WKB. The type `Polygon`, which rounded, is gone from the library.
 
 0.4.0 added `geo.par_join` and `geo.Boxes.par_of`, and builds the index of a long list faster. It also corrected `join` and `Boxes.near`,
 which could miss neighbours of a point with NaN in y only.

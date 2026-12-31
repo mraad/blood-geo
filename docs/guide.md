@@ -48,7 +48,9 @@ Each limit is inclusive. Zero allows none. The root counts as one element at dep
 budget. A point or line uses one ring slot, as does an empty polygon. Each shell and hole counts separately.
 A closing vertex counts again. An empty point uses no vertices. The counts correspond to `elems()`, `rings()` and `xs()`.
 
-An exceeded budget gives `Error.LimitExceeded`. The hard depth limit of 64 still applies (`Error.TooDeep`).
+An exceeded budget gives `Error.LimitExceeded`. The builder and both readers stop at depth 64 (`Error.TooDeep`).
+A multipolygon at depth 64 can hold polygon leaves at depth 65, so a repaired polygon can round-trip.
+An explicit `max_depth` still counts every level, including those leaves.
 The ordinary `from_wkb` applies only the hard depth limit and format checks. If you match every `geo.Error` case,
 include the new variant. Bound the input before buffering it, too. These limits cover parsing, not later joins or repair.
 
@@ -191,7 +193,7 @@ let good = if parcel.is_valid()? { parcel } else { parcel.repair()? }
 
 | Call | Result |
 |---|---|
-| `g.fits(limits)` | Whether all coordinates are finite and in `limits`. It takes no time |
+| `g.fits(limits)` | Whether all coordinates are finite and in `limits`. Checks each ring envelope, even for holes outside the shell |
 | `g.is_valid()` | Whether `g` follows the OGC rules, without rounding |
 | `g.validation_issue()` | The first broken rule, or `.None` if valid |
 | `g.repair()` | A valid geometry. A valid `g` comes back as it is |

@@ -35,8 +35,6 @@ priv fn repair_or_throw(g: Geom) -> Geom fails { NonFinite, RelateError, Error, 
     }
     if is_valid_or_throw(g)? { return g.clone() }
     let to = Builder.new()
-    // A polygon at the deepest level can become a multipolygon.
-    to.room += 1
     add_repaired(g, 0, mut to)?
     let fixed = Builder.finish(move to)?
     if !is_valid_or_throw(fixed)? { fail RepairError.Unsettled }

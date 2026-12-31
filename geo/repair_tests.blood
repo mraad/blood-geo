@@ -11,6 +11,8 @@ test "a geometry fits in limits, but not with an infinity" {
     assert !shape(.Point, [[181.0, 0.0]])?.fits(degrees)
     assert !shape(.Line, [[0.0, 0.0, std.f64.NAN, 1.0]])?.fits(degrees)
     assert shape(.Polygon, [])?.fits(degrees)
+    let outside = shape(.Polygon, [park(), box_ring(200.0, 0.0, 201.0, 1.0)])?
+    assert !outside.fits(degrees) && !outside.repair()?.fits(degrees)
 }
 
 test "the rules of a valid polygon" {
@@ -78,6 +80,13 @@ test "a bow tie at the deepest level is repaired" {
     for _ in 0..MAX_DEPTH - 1 { b.end()? }
     let g = Builder.finish(move b)?.repair()?
     assert g.is_valid()? && g.elems.len() == MAX_DEPTH + 2
+    let limits = WkbLimits { max_bytes: 4096, max_vertices: 16, max_elements: 70, max_rings: 2, max_depth: MAX_DEPTH }
+    for order in [ByteOrder.LittleEndian, .BigEndian] {
+        let bytes = g.to_wkb_ordered(order)?
+        let back = Geom.from_wkb(bytes.view_of())?
+        assert back.elems().len() == g.elems().len() && back.equals(g)?
+        assert (try Geom.from_wkb_limited(bytes.view_of(), limits)).err() == .Some(.LimitExceeded)
+    }
 }
 
 test "of many parts, only the wrong one changes" {
