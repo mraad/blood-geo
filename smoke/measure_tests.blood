@@ -22,6 +22,10 @@ needs { Geos } fails { geo.Error, geo.RelateError, GeosFailed } {
     let .Some(c) = g.centroid()? else { assert false; return }
     let .Some(d) = g.distance(other)? else { assert false; return }
     assert (c.x - x).abs() < 1e-10 && (c.y - y).abs() < 1e-10
+    for radius in [0.0f64, 0.75, 3.25, 10.0] {
+        let within = Geos.within_distance(ctx, a, b, radius)
+        assert (within == 0 || within == 1) && g.dwithin(other, radius)? == (within == 1)
+    }
     assert (d - distance).abs() < 1e-10
     assert (g.area()? - geos_area(ctx, a)?).abs() < 1e-10
     assert (g.perimeter()? - length).abs() < 1e-10

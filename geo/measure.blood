@@ -144,21 +144,33 @@ pub fn Geom.centroid(g: Geom) -> Option<Point> fails { RelateError } {
     .Some(center_of(points, 1.0, unit))
 }
 
-/// Exact projection and determinant for extreme coordinates or a nearly cancelled distance.
-priv fn projected_distance(p: Point, a: Point, b: Point) -> f64 {
-    let unit = least_unit([p, a, b])
+/// Squared distance as a fraction in integer units. Comparing before division keeps an inclusive threshold exact.
+priv fn gap_squared(p: Point, a: Point, b: Point, unit: u64) -> (std.bigint.BigInt, std.bigint.BigInt) {
     let dx = big(b.x, unit).sub(big(a.x, unit))
     let dy = big(b.y, unit).sub(big(a.y, unit))
     let x = big(p.x, unit).sub(big(a.x, unit))
     let y = big(p.y, unit).sub(big(a.y, unit))
     let dot = x.mul(dx).add(y.mul(dy))
-    if big_sign(dot) <= 0 { return span(p, a) }
     let square = dx.mul(dx).add(dy.mul(dy))
-    if big_sign(square.sub(dot)) <= 0 { return span(p, b) }
-    let (cross, sc) = leading(x.mul(dy).sub(y.mul(dx)))
-    let (norm, sn) = leading(square)
-    let length = (if sn % 2 == 0 { norm } else { norm * 2.0 }).sqrt()
-    scaled_value(cross.abs() / length, sc - sn / 2 + unit.to_i64() - 1075)
+    if big_sign(dot) > 0 {
+        if big_sign(square.sub(dot)) > 0 {
+            let cross = x.mul(dy).sub(y.mul(dx))
+            return (cross.mul(cross), move square)
+        }
+        x = x.sub(dx)
+        y = y.sub(dy)
+    }
+    (x.mul(x).add(y.mul(y)), std.bigint.BigInt.one())
+}
+
+priv fn projected_distance(p: Point, a: Point, b: Point) -> f64 {
+    let unit = least_unit([p, a, b])
+    let (num, den) = gap_squared(p, a, b, unit)
+    let (x, sx) = leading(num)
+    let (y, sy) = leading(den)
+    let k = sx - sy
+    let square = if k % 2 == 0 { x / y } else if k < 0 { 0.5 * x / y } else { 2.0 * x / y }
+    scaled_value(square.sqrt(), k / 2 + unit.to_i64() - 1075)
 }
 
 priv fn vertex_distance(p: Point, start: Point, end: Point, moderate: bool) -> f64 {
@@ -185,11 +197,26 @@ priv fn distance_tree(g: Geom, include_points: bool) -> Tree {
     packed(move nodes, g.rings.len() >= MANY_PARTS)
 }
 
-priv fn search_distance(p: Point, b: Geom, tree: Tree, n: u64, moderate: bool, mut best: f64) {
+@derive(Copy)
+priv struct Proximity { priv limit: f64, priv threshold: bool, priv done: bool }
+
+priv fn consider(mut s: Proximity, p: Point, a: Point, b: Point, moderate: bool) {
+    if s.threshold {
+        if box_gap(p, chain_envelope(a, b)) > s.limit { return }
+        let unit = std.num.min(unit_of(s.limit), least_unit([p, a, b]))
+        let (num, den) = gap_squared(p, a, b, unit)
+        let radius = big(s.limit, unit)
+        s.done = big_sign(num.sub(radius.mul(radius).mul(den))) <= 0
+    } else {
+        s.limit = least(s.limit, vertex_distance(p, a, b, moderate))
+    }
+}
+
+priv fn search_distance(p: Point, b: Geom, tree: Tree, n: u64, moderate: bool, mut s: Proximity) {
     let node = tree.nodes[n]
     if node.is_leaf {
         let i = node.first / 2
-        best = least(best, vertex_distance(p, point_at(b, i), point_at(b, i + node.first % 2), moderate))
+        consider(mut s, p, point_at(b, i), point_at(b, i + node.first % 2), moderate)
         return
     }
     // Visit the closest box first so the new bound can exclude its siblings.
@@ -199,22 +226,24 @@ priv fn search_distance(p: Point, b: Geom, tree: Tree, n: u64, moderate: bool, m
         let d = box_gap(p, tree.nodes[k].envelope)
         if d < gap { first = k; gap = d }
     }
-    if gap > best { return }
-    search_distance(p, b, tree, first, moderate, mut best)
+    if gap > s.limit { return }
+    search_distance(p, b, tree, first, moderate, mut s)
     for k in node.first..node.end {
-        if k != first && box_gap(p, tree.nodes[k].envelope) <= best {
-            search_distance(p, b, tree, k, moderate, mut best)
+        if s.done { return }
+        if k != first && box_gap(p, tree.nodes[k].envelope) <= s.limit {
+            search_distance(p, b, tree, k, moderate, mut s)
         }
     }
 }
 
-priv fn nearest_vertex_to_edge(a: Geom, b: Geom, include_points: bool, mut best: f64) {
+priv fn nearest_vertex_to_edge(a: Geom, b: Geom, include_points: bool, mut s: Proximity) {
     let moderate = a.is_moderate && b.is_moderate
     if a.xs.len() >= NODE_SIZE && b.xs.len() >= MANY_PARTS {
         let tree = distance_tree(b, include_points)
         if tree.nodes.is_empty() { return }
         for i in 0..a.xs.len() {
-            search_distance(point_at(a, i), b, tree, tree.nodes.len() - 1, moderate, mut best)
+            search_distance(point_at(a, i), b, tree, tree.nodes.len() - 1, moderate, mut s)
+            if s.done { return }
         }
         return
     }
@@ -222,18 +251,21 @@ priv fn nearest_vertex_to_edge(a: Geom, b: Geom, include_points: bool, mut best:
         if r.count == 0 || (r.count == 1 && !include_points) { continue }
         for i in 0..a.xs.len() {
             let p = point_at(a, i)
-            if box_gap(p, r.envelope) > best { continue }
+            if box_gap(p, r.envelope) > s.limit { continue }
             let start = point_at(b, r.first)
-            if r.count == 1 { best = least(best, span(p, start)) }
+            if r.count == 1 {
+                consider(mut s, p, start, start, moderate)
+                if s.done { return }
+            }
             for j in r.first + 1..r.first + r.count {
                 let end = point_at(b, j)
-                best = least(best, vertex_distance(p, start, end, moderate))
+                consider(mut s, p, start, end, moderate)
+                if s.done { return }
                 start = end
             }
         }
     }
 }
-
 
 /// Minimum planar distance. None if either geometry is empty.
 pub fn Geom.distance(a: Geom, b: Geom) -> Option<f64> fails { RelateError } {
@@ -241,8 +273,23 @@ pub fn Geom.distance(a: Geom, b: Geom) -> Option<f64> fails { RelateError } {
     if a.xs.is_empty() || b.xs.is_empty() { return .None }
     if a.intersects(b)? { return .Some(0.0) }
     // For disjoint segments a closest pair includes at least one endpoint.
-    let best = std.f64.INFINITY
-    nearest_vertex_to_edge(a, b, true, mut best)
-    nearest_vertex_to_edge(b, a, false, mut best)
-    .Some(best)
+    let s = Proximity { limit: std.f64.INFINITY, threshold: false, done: false }
+    nearest_vertex_to_edge(a, b, true, mut s)
+    nearest_vertex_to_edge(b, a, false, mut s)
+    .Some(s.limit)
+}
+
+/// True when nonempty geometries are at most radius apart. The threshold is inclusive.
+pub fn Geom.dwithin(a: Geom, b: Geom, radius: f64) -> bool fails { RelateError } {
+    if !a.is_finite || !b.is_finite || !radius.is_finite() { fail .NonFinite }
+    if radius < 0.0 || a.xs.is_empty() || b.xs.is_empty() { return false }
+    let u = a.elems[0].envelope
+    let v = b.elems[0].envelope
+    if u.x0 - v.x1 > radius || v.x0 - u.x1 > radius || u.y0 - v.y1 > radius || v.y0 - u.y1 > radius { return false }
+    if a.intersects(b)? { return true }
+    if radius == 0.0 { return false }
+    let s = Proximity { limit: radius, threshold: true, done: false }
+    nearest_vertex_to_edge(a, b, true, mut s)
+    if !s.done { nearest_vertex_to_edge(b, a, false, mut s) }
+    s.done
 }

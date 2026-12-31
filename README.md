@@ -25,6 +25,7 @@ let is_match = road.relates_as(parcel, "T*T***T**")?
 | To do this | Use |
 |---|---|
 | Wrap all parts in their smallest convex shape | [`convex_hull`](docs/guide.md#convex-hull) |
+| Test an inclusive distance limit | [`dwithin`](docs/guide.md#proximity) |
 | Measure a shape or the gap between two shapes | [`area`, `length`, `perimeter`, `centroid`, `distance`](docs/guide.md#planar-measurements) |
 | Export a constructed or repaired shape | [`to_wkb`, `to_wkb_ordered`](docs/guide.md#write-wkb) |
 | Read a record with a size and complexity budget | [`Geom.from_wkb_limited`](docs/guide.md#bound-a-wkb-record) |

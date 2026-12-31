@@ -19,6 +19,7 @@ extern service Geos {
     fn centroid(ctx: Context, g: Geom) -> Option<Geom> = "GEOSGetCentroid_r"
     fn get_x(ctx: Context, g: Geom, mut out: f64) -> i32 = "GEOSGeomGetX_r"
     fn get_y(ctx: Context, g: Geom, mut out: f64) -> i32 = "GEOSGeomGetY_r"
+    fn within_distance(ctx: Context, a: Geom, b: Geom, radius: f64) -> i8 = "GEOSDistanceWithin_r"
     fn distance(ctx: Context, a: Geom, b: Geom, mut out: f64) -> i32 = "GEOSDistance_r"
     fn intersection(ctx: Context, a: Geom, b: Geom) -> Option<Geom> = "GEOSIntersection_r"
 }

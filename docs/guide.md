@@ -171,6 +171,20 @@ quadratic time. Bound input sizes before measuring large pairs.
 
 Run `blood test geo smoke` with GEOS installed to check the fixed examples and the GEOS comparisons.
 
+## Proximity
+
+`dwithin` asks whether two shapes are at most a given distance apart. It can skip entire boxes and
+stop on the first qualifying pair. For the duck in the lake, the nearest shore is one unit away.
+
+```blood
+let near = duck.dwithin(park, 1.0)?       // true, including the boundary
+let closer = duck.dwithin(park, 0.99)?    // false
+```
+
+A zero radius tests intersection. A negative radius or an empty input gives false. A nonfinite radius
+or coordinate gives `RelateError.NonFinite`. Threshold comparisons use exact squared distances. For example,
+a point at (1, 1e-100) is outside a unit circle at the origin even though its distance rounds to 1.
+
 ## Ask a question
 
 | Call | True if |

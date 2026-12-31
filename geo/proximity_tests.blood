@@ -22,3 +22,20 @@ test "indexed distance finds a late nearest segment and sorted multipoints" {
     assert line.distance(points)? == .Some(2.0) && points.distance(line)? == .Some(2.0)
     assert line.distance(long_path(4.0)?)? == .Some(std.f64.hypot(1.0, 3.0))
 }
+
+test "dwithin includes exact endpoints and excludes distances rounded down to the threshold" {
+    let p = shape(.Point, [[0.0, 0.0]])?
+    assert p.dwithin(shape(.Point, [[3.0, 4.0]])?, 5.0)?
+    let near = shape(.Point, [[1.0, 1e-100]])?
+    assert near.distance(p)? == .Some(1.0) && !near.dwithin(p, 1.0)?
+    let road = shape(.Line, [[-1.0, 2.0, 1.0, 2.0]])?
+    assert road.dwithin(p, 2.0)? && !p.dwithin(road, 1.99)?
+    assert p.dwithin(p, 0.0)? && !p.dwithin(p, -1.0)?
+    assert !p.dwithin(shape(.Collection, [])?, 2.0)?
+    assert (try p.dwithin(p, std.f64.NAN)) is .Err(.NonFinite)
+    let line = long_path(0.0)?
+    let other = long_path(4.0)?
+    assert line.dwithin(other, 3.2)? && !other.dwithin(line, 3.1)?
+    let far = shape(.Line, [[-1e200, 1e-200, 1e200, 1e-200]])?
+    assert p.dwithin(far, 1e-200)? && !p.dwithin(far, 9e-201)?
+}
