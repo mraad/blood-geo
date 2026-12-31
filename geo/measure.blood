@@ -99,12 +99,27 @@ pub fn Geom.length(g: Geom) -> f64 fails { RelateError } { path_length(g, false)
 /// Length including polygon shells and holes.
 pub fn Geom.perimeter(g: Geom) -> f64 fails { RelateError } { path_length(g, true)? }
 
-priv fn center_of(m: Ratio, factor: f64, unit: u64) -> Point {
-    let (w, sw) = leading(m.w)
-    let (x, sx) = leading(m.x)
-    let (y, sy) = leading(m.y)
-    let k = unit.to_i64() - 1075 - sw
-    Point { x: scaled_value(x / (factor * w), k + sx), y: scaled_value(y / (factor * w), k + sy) }
+/// Round the quotient once. Rounding both large integers first can move a point off a vertical or horizontal edge.
+priv fn coordinate(n: std.bigint.BigInt, w: std.bigint.BigInt, unit: u64) -> f64 fails { RelateError } {
+    if n.is_zero() { return 0.0 }
+    let a = n.abs()
+    let b = w.abs()
+    let e = a.bit_len().to_i64() - b.bit_len().to_i64()
+    // Align the leading bits, then keep 53 significant bits down to the subnormal grid.
+    if e < 0 { a = a.shl((-e).to_u64()) } else { b = b.shl(e.to_u64()) }
+    let k = e + unit.to_i64() - 1075
+    let bits = std.num.min(if big_sign(a.sub(b)) < 0 { 53i64 } else { 52i64 }, k + 1074)
+    if bits < 0 { b = b.shl((-bits).to_u64()) } else { a = a.shl(bits.to_u64()) }
+    let .Ok((q, r)) = try a.div_rem(b) else { fail .Degenerate }
+    let half = big_sign(r.shl(1).sub(b))
+    let up = half > 0 || (half == 0 && q.to_u64_wrapping() % 2 == 1)
+    let value = scaled_value(q.to_f64() + (if up { 1.0 } else { 0.0 }), k - bits)
+    if n.is_neg() != w.is_neg() { -value } else { value }
+}
+
+priv fn center_of(m: Ratio, factor: u64, unit: u64) -> Point fails { RelateError } {
+    let w = m.w.mul(std.bigint.BigInt.from_u64(factor))
+    Point { x: coordinate(m.x, w, unit)?, y: coordinate(m.y, w, unit)? }
 }
 
 /// Area-weighted, then length-weighted, then the mean of points. None for an empty geometry.
@@ -114,7 +129,7 @@ pub fn Geom.centroid(g: Geom) -> Option<Point> fails { RelateError } {
     if g.xs.len() == 1 { return .Some(point_at(g, 0)) }
     let unit = measure_unit(g)
     let area = polygon_moments(g, unit, true)
-    if !area.w.is_zero() { return .Some(center_of(area, 3.0, unit)) }
+    if !area.w.is_zero() { return .Some(center_of(area, 3, unit)?) }
     // The shortest nonzero segment spans at least one coordinate unit. Keep its 52 fraction bits.
     let weight_unit = std.num.max(unit, 53) - 52
     let lines = moments()
@@ -133,7 +148,7 @@ pub fn Geom.centroid(g: Geom) -> Option<Point> fails { RelateError } {
             lines.y = lines.y.add(big(a.y, unit).add(big(b.y, unit)).mul(weight))
         }
     }
-    if !lines.w.is_zero() { return .Some(center_of(lines, 2.0, unit)) }
+    if !lines.w.is_zero() { return .Some(center_of(lines, 2, unit)?) }
     let points = moments()
     for r in g.rings {
         if r.count == 0 { continue }
@@ -141,7 +156,7 @@ pub fn Geom.centroid(g: Geom) -> Option<Point> fails { RelateError } {
         points.x = points.x.add(big(g.xs[r.first], unit))
         points.y = points.y.add(big(g.ys[r.first], unit))
     }
-    .Some(center_of(points, 1.0, unit))
+    .Some(center_of(points, 1, unit)?)
 }
 
 priv struct Projection {
@@ -177,6 +192,10 @@ priv fn gap_squared(p: Point, a: Point, b: Point, unit: u64) -> (std.bigint.BigI
 priv fn projected_distance(p: Point, a: Point, b: Point) -> f64 {
     let unit = least_unit([p, a, b])
     let (num, den) = gap_squared(p, a, b, unit)
+    gap_value(num, den, unit)
+}
+
+priv fn gap_value(num: std.bigint.BigInt, den: std.bigint.BigInt, unit: u64) -> f64 {
     let (x, sx) = leading(num)
     let (y, sy) = leading(den)
     let k = sx - sy
@@ -217,10 +236,14 @@ priv struct Proximity {
     priv done: bool,
     priv reverse: bool,
     priv closest: Option<Candidate>,
+    priv unit: u64,
+    priv num: std.bigint.BigInt,
+    priv den: std.bigint.BigInt,
 }
 
 priv fn proximity(mode: SearchMode, limit: f64) -> Proximity {
-    Proximity { mode, limit, done: false, reverse: false, closest: .None }
+    Proximity { mode, limit, done: false, reverse: false, closest: .None,
+        unit: 0, num: std.bigint.BigInt.zero(), den: std.bigint.BigInt.one() }
 }
 
 priv fn edge_at(g: Geom, code: u64) -> (Point, Point) {
@@ -229,23 +252,22 @@ priv fn edge_at(g: Geom, code: u64) -> (Point, Point) {
 }
 
 priv fn consider(mut s: Proximity, p: Point, a: Point, b: Point, moderate: bool) {
-    if s.mode is .Pair {
-        if box_gap(p, chain_envelope(a, b)) > s.limit { return }
-        let c = Candidate { p, a, b, reverse: s.reverse }
-        if s.closest is .Some(old) && !nearer(c, old) { return }
-        s.closest = .Some(c)
-        // Round the pruning bound outwards. Only exact fractions decide between candidates.
-        let d = if same(a, b) { span(p, a) } else { projected_distance(p, a, b) }
-        s.limit = d * 1.000000000001 + std.f64.from_bits(1)
-    } else if s.mode is .Radius {
-        if box_gap(p, chain_envelope(a, b)) > s.limit { return }
-        let unit = std.num.min(unit_of(s.limit), least_unit([p, a, b]))
-        let (num, den) = gap_squared(p, a, b, unit)
-        let radius = big(s.limit, unit)
-        s.done = big_sign(num.sub(radius.mul(radius).mul(den))) <= 0
-    } else {
+    if s.mode is .Minimum {
         s.limit = least(s.limit, vertex_distance(p, a, b, moderate))
+        return
     }
+    if box_gap(p, chain_envelope(a, b)) > s.limit { return }
+    let (num, den) = gap_squared(p, a, b, s.unit)
+    if s.mode is .Radius {
+        s.done = big_sign(num.sub(s.num.mul(den))) <= 0
+        return
+    }
+    // Keep the winning fraction in common units, even when two gaps round to the same double.
+    if s.closest is .Some(_) && big_sign(num.mul(s.den).sub(s.num.mul(den))) >= 0 { return }
+    s.closest = .Some(Candidate { p, a, b, reverse: s.reverse })
+    s.limit = gap_value(num, den, s.unit) * 1.000000000001 + std.f64.from_bits(1)
+    s.num = move num
+    s.den = move den
 }
 
 priv fn search_distance(p: Point, b: Geom, tree: Tree, n: u64, moderate: bool, mut s: Proximity) {
@@ -326,6 +348,9 @@ pub fn Geom.dwithin(a: Geom, b: Geom, radius: f64) -> bool fails { RelateError }
     if a.intersects(b)? { return true }
     if radius == 0.0 { return false }
     let s = proximity(.Radius, radius)
+    s.unit = std.num.min(unit_of(radius), std.num.min(measure_unit(a), measure_unit(b)))
+    let r = big(radius, s.unit)
+    s.num = r.mul(r)
     nearest_vertex_to_edge(a, b, true, mut s)
     if !s.done { nearest_vertex_to_edge(b, a, false, mut s) }
     s.done
@@ -344,7 +369,7 @@ priv fn contained_vertex(a: Geom, b: Geom) -> Option<Point> fails { NonFinite } 
     .None
 }
 
-priv fn shared_on_edge(a: Point, b: Point, g: Geom, t: Tree, n: u64) -> Option<Point> fails { NonFinite } {
+priv fn shared_on_edge(a: Point, b: Point, g: Geom, t: Tree, n: u64) -> Option<Point> fails { NonFinite, RelateError } {
     let node = t.nodes[n]
     if !rects_meet(chain_envelope(a, b), node.envelope) { return .None }
     if !node.is_leaf {
@@ -361,12 +386,12 @@ priv fn shared_on_edge(a: Point, b: Point, g: Geom, t: Tree, n: u64) -> Option<P
         .Overlap { from_point, .. } => .Some(from_point),
         .Proper { .. } => {
             let unit = least_unit([a, b, c, d])
-            .Some(center_of(ratio(crossing_spot(a, b, c, d), unit), 1.0, unit))
+            .Some(center_of(ratio(crossing_spot(a, b, c, d), unit), 1, unit)?)
         }
     }
 }
 
-priv fn common_point(a: Geom, b: Geom) -> Option<Point> fails { NonFinite } {
+priv fn common_point(a: Geom, b: Geom) -> Option<Point> fails { NonFinite, RelateError } {
     if a.xs.len() == 1 { return .Some(point_at(a, 0)) }
     if b.xs.len() == 1 { return .Some(point_at(b, 0)) }
     if contained_vertex(a, b)? is .Some(p) { return .Some(p) }
@@ -387,15 +412,7 @@ priv fn common_point(a: Geom, b: Geom) -> Option<Point> fails { NonFinite } {
 @derive(Copy)
 priv struct Candidate { priv p: Point, priv a: Point, priv b: Point, priv reverse: bool }
 
-/// Compare unrounded gaps, including when both round to infinity or to the same double.
-priv fn nearer(c: Candidate, old: Candidate) -> bool {
-    let unit = least_unit([c.p, c.a, c.b, old.p, old.a, old.b])
-    let (n, d) = gap_squared(c.p, c.a, c.b, unit)
-    let (on, od) = gap_squared(old.p, old.a, old.b, unit)
-    big_sign(n.mul(od).sub(on.mul(d))) < 0
-}
-
-priv fn foot(c: Candidate) -> Point {
+priv fn foot(c: Candidate) -> Point fails { RelateError } {
     if same(c.a, c.b) { return c.a }
     let unit = least_unit([c.p, c.a, c.b])
     let ax = big(c.a.x, unit)
@@ -406,7 +423,7 @@ priv fn foot(c: Candidate) -> Point {
     if big_sign(w.sub(m.dot)) <= 0 { return c.b }
     let x = ax.mul(w).add(m.dx.mul(m.dot))
     let y = ay.mul(w).add(m.dy.mul(m.dot))
-    center_of(Ratio { x, y, w }, 1.0, unit)
+    center_of(Ratio { x, y, w }, 1, unit)?
 }
 
 /// One closest pair in argument order. Intersecting shapes share a point. Empty input gives None.
@@ -414,13 +431,15 @@ pub fn Geom.nearest_points(a: Geom, b: Geom) -> Option<(Point, Point)> fails { R
     if !a.is_finite || !b.is_finite { fail .NonFinite }
     if a.xs.is_empty() || b.xs.is_empty() { return .None }
     if a.intersects(b)? {
-        let .Ok(.Some(q)) = try common_point(a, b) else { fail .Degenerate }
+        let shared = try { common_point(a, b)? } catch { NonFinite { .. } => fail RelateError.NonFinite, _ => ?, }
+        let .Some(q) = shared else { fail .Degenerate }
         return .Some((q, q))
     }
     let s = proximity(.Pair, std.f64.INFINITY)
+    s.unit = std.num.min(measure_unit(a), measure_unit(b))
     nearest_vertex_to_edge(a, b, true, mut s)
     nearest_vertex_to_edge(b, a, false, mut s)
     let .Some(c) = s.closest else { fail .Degenerate }
-    let q = foot(c)
+    let q = foot(c)?
     .Some(if c.reverse { (q, c.p) } else { (c.p, q) })
 }

@@ -60,6 +60,12 @@ with tempfile.TemporaryDirectory(dir='target') as folder:
         os.umask(mask)
     assert out.stat().st_mode & 0o777 == 0o640
     assert out.read_bytes() == b'point,zones,zone\n'+b'1,1,1\n'*65537
+    # Count across zone groups and keep the first match in file order.
+    title, west, lake = zones.read_bytes().splitlines(keepends=True)[:3]
+    zones.write_bytes(title + lake*32 + west + west.replace(b'1,', b'9,', 1)*64)
+    points.write_bytes(header + row*4)
+    run(out, 0)
+    assert out.read_bytes() == b'point,zones,zone\n'+b'1,65,1\n'*4
 PY
 rm -rf target/git-package
 mkdir -p target/git-package/{repo,project}

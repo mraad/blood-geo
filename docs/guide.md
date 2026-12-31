@@ -197,7 +197,7 @@ if pier.nearest_points(park)? is .Some((p, q)) {
 
 Here `p` is (4.5, 5) and `q` is (4, 5), inside a boundary segment. Intersecting geometries return
 the same shared point twice. If several pairs minimize the distance, any one can be returned.
-Projections and proper crossings round to representable coordinates. Use `distance` for the gap
+Projections and proper crossings round each exact coordinate once, with ties to even. Use `distance` for the gap
 and `dwithin` to test a threshold directly.
 
 ## Ask a question
@@ -288,6 +288,8 @@ The example holds up to one million zones in memory, with a combined row limit o
 Each zone allows up to 16 MiB of WKB, one million vertices, 65,536 elements and 65,536 ring slots.
 A zone line allows twice the WKB size for hex plus 4,096 bytes. A point line allows 4,096 bytes
 including its 42 hex digits. Points are processed in batches of 65,536 and results keep input order.
+The CLI builds one point index per batch. It counts hits from up to 32 zones at a time and retains only
+the count and first zone for each point between groups. Parallel work is divided by zone.
 
 Choose a separate result file. The program refuses links to either input and all symbolic link outputs.
 A new result is private (0600). Replacement keeps the existing POSIX permission bits.

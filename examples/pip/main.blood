@@ -1,7 +1,7 @@
 /// `pip DIR RESULT`: finds the zone of each point, on `BLOOD_THREADS` threads. DIR has `zones.csv` (id,name,wkb) and `points.csv`
 /// (id,label,wkb), with a header and WKB as hexadecimal text. `examples/pip/export.sh` of zenc-geo makes them from GeoParquet.
 /// RESULT gets `point,zones,zone`: the number of zones, more than 1 on a common edge, and the first one.
-/// `geo.par_join` does the work: it makes an index of the points, and prepares each zone.
+/// Index the points once per batch and count the matches in zone order.
 namespace pip
 
 @derive(Copy, Show)
@@ -71,12 +71,31 @@ needs { std.sys.Fs } fails { BadRow, std.sys.IoError } {
     table
 }
 
-/// The zones of all points. Intersects includes the boundary of a zone, and contains doesn't.
+priv fn in_zone(zone: geo.Geom, points: [geo.Geom], boxes: geo.Boxes) -> Vec<u64> fails { geo.RelateError } {
+    let near = boxes.near(zone)
+    if near.is_empty() { return [] }
+    let prepared = zone.clone().prepare()
+    let hits: Vec<u64> = []
+    for i in near { if prepared.intersects(points[i])? { hits.push(i) } }
+    hits
+}
+
 priv fn find_zones(zones: [geo.Geom], points: [geo.Geom]) -> Vec<Found> needs { std.tasks.Tasks } fails { geo.RelateError } {
     let found: Vec<Found> = Vec.filled(points.len(), Found { first: 0, count: 0 })
-    for (z, i) in geo.par_join(zones, points, .Intersects)? {
-        if found[i].count == 0 { found[i].first = z }
-        found[i].count += 1
+    if points.is_empty() { return found }
+    let boxes = geo.Boxes.par_of(points)
+    // A dense join can have billions of pairs. Consume at most 32 zones of hits at once.
+    let base: u64 = 0
+    while base < zones.len() {
+        let batch = zones[base..std.num.min(base + 32, zones.len())]
+        let groups = std.tasks.par_map_dynamic(batch, 1) { zone => try in_zone(zone, points, boxes) }
+        for group in move groups {
+            for i in group? {
+                if found[i].count == 0 { found[i].first = base }
+                found[i].count += 1
+            }
+            base += 1
+        }
     }
     found
 }

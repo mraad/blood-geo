@@ -11,15 +11,15 @@ files include 32 and 512 samples, minimum times and checksums. Both runs use the
 
 | Operation | M4 Max Blood | M4 Max GEOS | GB10 Blood | GB10 GEOS |
 |---|---:|---:|---:|---:|
-| area | 0.300083 | 0.003666 | 0.197585 | 0.002128 |
-| length | 0.011959 | 0.002791 | 0.018576 | 0.002144 |
-| perimeter | 0.012000 | 0.003417 | 0.018592 | 0.002160 |
-| centroid | 0.703583 | 0.020542 | 0.427347 | 0.023649 |
-| convex_hull | 0.111250 | 0.059875 | 0.109376 | 0.063185 |
-| distance | 0.682500 | 13.095625 | 0.863431 | 22.902579 |
-| dwithin-3.1 | 15.699292 | 13.469250 | 10.647395 | 22.954867 |
-| dwithin-3.25 | 0.008583 | 0.000250 | 0.009488 | 0.000144 |
-| nearest_points | 26.310500 | 13.276458 | 17.265863 | 22.915395 |
+| area | 0.288625 | 0.003541 | 0.196753 | 0.002128 |
+| length | 0.011708 | 0.003375 | 0.018592 | 0.002144 |
+| perimeter | 0.011625 | 0.003416 | 0.018624 | 0.002160 |
+| centroid | 0.661625 | 0.020458 | 0.429011 | 0.023409 |
+| convex_hull | 0.108292 | 0.053375 | 0.109617 | 0.058049 |
+| distance | 0.667583 | 12.982250 | 0.870726 | 22.955685 |
+| dwithin-3.1 | 14.209375 | 13.132041 | 10.008472 | 22.947189 |
+| dwithin-3.25 | 0.013459 | 0.000250 | 0.013760 | 0.000144 |
+| nearest_points | 14.476083 | 12.975334 | 10.239210 | 22.951669 |
 
 ## What the numbers mean
 
@@ -37,3 +37,5 @@ The packed index excludes most segments on this input, so distance benefits as t
 Area and centroid spend time on integer sums. The costs differ by operation and input size.
 These are synthetic measurements. They do not predict results on arbitrary map data, especially
 when many segment boxes overlap. Very short calls are sensitive to clock resolution.
+
+These rows include the [audit fixes](audit-0.5.5.md). The initial measurements are in commit `625de67`.

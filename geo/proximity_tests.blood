@@ -81,3 +81,21 @@ test "nearest points distinguish candidates whose distances round to the same do
     let .Some((p, q)) = points.nearest_points(shape(.Point, [[0.0, 0.0]])?)? else { assert false; return }
     assert p.x == 1.0 && p.y == 0.0 && q.x == 0.0
 }
+
+test "a projected point and a crossing keep exactly representable large coordinates" {
+    let x = 1000000000000001.0
+    let wall = shape(.Line, [[x, 0.0, x, 17.0]])?
+    let p = shape(.Point, [[x + 0.125, 4.0]])?
+    let .Some((a, b)) = p.nearest_points(wall)? else { assert false; return }
+    assert b.x == x && b.y == 4.0 && span(a, b) == 0.125
+    let across = shape(.Line, [[x - 8.0, 2.0, x + 9.0, 2.0]])?
+    let .Some((c, d)) = across.nearest_points(wall)? else { assert false; return }
+    assert same(c, d) && c.x == x && c.y == 2.0
+}
+
+test "centroid ties round to even on the subnormal grid" {
+    let tiny = std.f64.from_bits(1)
+    let .Some(a) = shape(.Line, [[0.0, 0.0, tiny, 0.0]])?.centroid()? else { assert false; return }
+    let .Some(b) = shape(.Line, [[tiny, 0.0, tiny * 2.0, 0.0]])?.centroid()? else { assert false; return }
+    assert a.x == 0.0 && b.x == tiny * 2.0
+}
