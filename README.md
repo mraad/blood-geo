@@ -88,7 +88,9 @@ examples/run.sh                 # builds the examples and checks their output
 ~/.local/blood/blood test geo   # the unit tests
 ```
 
-Version **0.5.6** accelerates [polygon measurements](docs/guide.md#planar-measurements) with exact fallback.
+Version **0.5.6** accelerates [polygon measurements](docs/guide.md#planar-measurements) with exact fallback
+and filters [convex hull](docs/guide.md#convex-hull) candidates before sorting.
+See the [96-zone comparison with BloodGeo and GEOS](results/zones/README.md) for timings and exact checks.
 
 Version **0.5.5** adds [convex hulls](docs/guide.md#convex-hull), indexed distance,
 [`dwithin` and `nearest_points`](docs/guide.md#proximity). The CSV example keeps existing result permissions.
