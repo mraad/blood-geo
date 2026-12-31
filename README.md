@@ -31,6 +31,7 @@ let is_match = road.relates_as(parcel, "T*T***T**")?
 | Find the points in a shape, without a geometry for each point | `contains_point(x, y)` on a prepared shape |
 | Find the pairs of two lists that fit a question | `geo.join`, or `geo.par_join` on threads |
 | Check the range of the coordinates, or the OGC rules | `fits`, `is_valid` |
+| Find the first broken rule and its location in the geometry | [`validation_issue`](docs/guide.md#find-a-validation-problem) |
 | Make a valid shape from an invalid one. No other call does this | `repair` |
 
 It reads all 2D types from WKB, also empty and invalid ones. For valid shapes the answer is exact. Invalid shapes have no exact answer: `geo`

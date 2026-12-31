@@ -483,6 +483,6 @@ test "many holes in one point are valid, and each is in the list once" {
         for r in fan(200, 0.0, size) { rings.push(r.clone()) }
         let g = shape(.Polygon, rings)?
         let touches = Touches { list: [], seen: Set.new<(u64, u64, u64)>() }
-        assert are_rings_apart(mut touches, g, 0)? && touches.list.len() == 200 && g.is_valid()?
+        assert ring_issue(mut touches, g, 0)? == .None && touches.list.len() == 200 && g.is_valid()?
     }
 }

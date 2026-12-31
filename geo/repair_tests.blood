@@ -106,3 +106,26 @@ test "extreme numbers are refused" {
     let g = shape(.Polygon, [[0.0, 0.0, 1e155, 1e155, 1e155, 0.0, 0.0, 1e155, 0.0, 0.0]])?
     assert (try g.repair()) is .Err(.OutOfRange)
 }
+
+test "validation identifies the broken rule and its place in the flat arrays" {
+    assert shape(.Collection, [])?.validation_issue()? == .None
+    assert shape(.Line, [[1.0, 1.0, std.f64.INFINITY, 0.0]])?.validation_issue()? == .Some(.NonFiniteCoordinate { vertex: 1 })
+    assert shape(.Line, [[1.0, 1.0, 1.0, 1.0]])?.validation_issue()? == .Some(.TooFewPoints { ring: 0 })
+    assert shape(.Polygon, [bow_tie()])?.validation_issue()? == .Some(.SelfIntersection { ring: 0 })
+    let outside = shape(.Polygon, [park(), box_ring(10.0, 0.0, 11.0, 1.0)])?
+    assert outside.validation_issue()? == .Some(.HoleOutsideShell { ring: 1 })
+    let holes = shape(.Polygon, [park(), box_ring(1.0, 1.0, 8.0, 8.0), box_ring(3.0, 3.0, 6.0, 6.0)])?
+    assert holes.validation_issue()? == .Some(.NestedHoles { inner: 2, outer: 1 })
+    let split = shape(.Polygon, [park(), [0.0, 4.0, 4.0, 2.0, 9.0, 4.0, 4.0, 6.0, 0.0, 4.0]])?
+    assert split.validation_issue()? == .Some(.DisconnectedInterior { element: 0 })
+    let polys = Builder.new()
+    polys.begin(.MultiPolygon)?
+    add(mut polys, .Polygon, [park()])?
+    add(mut polys, .Polygon, [box_ring(1.0, 1.0, 2.0, 2.0)])?
+    polys.end()?
+    let nested = Builder.finish(move polys)?
+    assert nested.validation_issue()? == .Some(.NestedShells { inner: 2, outer: 1 })
+    let crossed = shape(.Polygon, [park(), box_ring(8.0, 2.0, 10.0, 4.0)])?
+    let .Some(.RingIntersection { first, second }) = crossed.validation_issue()? else { assert false; return }
+    assert (first == 0 && second == 1) || (first == 1 && second == 0)
+}

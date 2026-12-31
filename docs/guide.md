@@ -158,6 +158,7 @@ let good = if parcel.is_valid()? { parcel } else { parcel.repair()? }
 |---|---|
 | `g.fits(limits)` | Whether all coordinates are finite and in `limits`. It takes no time |
 | `g.is_valid()` | Whether `g` follows the OGC rules, without rounding |
+| `g.validation_issue()` | The first broken rule, or `.None` if valid |
 | `g.repair()` | A valid geometry. A valid `g` comes back as it is |
 
 `repair` uses the rules of the "structure" method of `GEOSMakeValid`:
@@ -168,6 +169,36 @@ let good = if parcel.is_valid()? { parcel } else { parcel.repair()? }
 - Points with a NaN or an infinity, and parts of an area without a width, are left out.
 
 A repair changes the geometry, so it can change answers. Look at what you get before you use it.
+
+### Find a validation problem
+
+Use `validation_issue` instead of calling `is_valid` first. Both use the same checks and stop at the first problem.
+This example from [examples/main.blood](../examples/main.blood) identifies the self-intersection of a bow tie.
+
+```blood
+if bow_tie.validation_issue()? is .Some(issue) {
+    std.sys.Stdio.write_out("bow tie issue: $issue\n")?
+}
+```
+
+All indexes start at zero and refer to the original geometry, including empty members. For a collection,
+they continue across members. Ring indexes refer to `g.rings()`, including the slots for points and lines.
+Element indexes refer to `g.elems()`. A polygon's shell is at its `first_ring`.
+
+| `geo.ValidationIssue` | What to inspect |
+|---|---|
+| `NonFiniteCoordinate` | `xs()[vertex]` and `ys()[vertex]` contain a NaN or infinity in at least one ordinate |
+| `TooFewPoints` | `ring` has too few vertices after counting consecutive duplicates once |
+| `SelfIntersection` | `ring` crosses, overlaps or touches itself |
+| `RingIntersection` | Rings `first` and `second` cross or share a segment |
+| `HoleOutsideShell` | The hole at `ring` falls outside its shell |
+| `NestedHoles` | Hole ring `inner` lies in hole ring `outer` |
+| `NestedShells` | Polygon element `inner` lies inside polygon element `outer` |
+| `DisconnectedInterior` | Touching rings divide the interior of polygon `element` |
+
+The order of checks can change. Use the reported indexes to inspect the input. The library never needs to
+round a crossing to report a ring. A malformed record, such as an open polygon ring, fails during construction
+before validation. A failed check propagates `RelateError`. Only `.None` means the geometry passed.
 
 ## Errors
 
