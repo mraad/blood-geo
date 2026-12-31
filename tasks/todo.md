@@ -44,3 +44,10 @@ Keep finite-input results exact where required. Check against the integer refere
 - [x] Bound accumulated errors and decline ambiguous area estimates.
 - [x] Check centroid division by its exact residual before accepting either coordinate.
 - [x] Accumulate holes and multiple shells independently with per-ring fallback.
+
+## geo 0.5.9
+
+- [x] Bound ordinary centroid products using the magnitudes of the edge terms.
+- [x] Accumulate corrections separately for each lane and combine the totals with TwoSum.
+- [x] Read two edges at a time and test odd and even edge counts.
+- [x] Retry inconclusive centroids with split products, expansions and integers.

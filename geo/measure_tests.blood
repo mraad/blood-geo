@@ -152,14 +152,14 @@ test "regrouped products preserve every bit through cancellation and expansion o
 
 test "local measurements certify translated rings and reject unsafe differences and ties" {
     let g = shape(.Polygon, [box_ring(-121.0, 30.0, -120.0, 31.0)])?
-    let .Some(t) = estimate(g, true) else { assert false; return }
+    let .Some(t) = estimate(g, .Split) else { assert false; return }
     let w = split_sum(t.w.hi, t.w.lo)
     assert local_coordinate(t.x, w, t.origin.x, t.span.x, t.bound) == .Some(-120.5)
     assert g.area()? == 1.0
-    assert estimate(shape(.Polygon, [box_ring(1.0, 1.0, 3.0, 2.0)])?, false) is .None
+    assert estimate(shape(.Polygon, [box_ring(1.0, 1.0, 3.0, 2.0)])?, .Area) is .None
     let next = std.f64.from_bits(1.0f64.to_bits() + 1)
     let thin = shape(.Polygon, [box_ring(1.0, 2.0, next, 3.0)])?
-    let .Some(a) = estimate(thin, true) else { assert false; return }
+    let .Some(a) = estimate(thin, .Split) else { assert false; return }
     assert local_coordinate(a.x, split_sum(a.w.hi, a.w.lo), a.origin.x, a.span.x, a.bound) is .None
     let .Some(c) = thin.centroid()? else { assert false; return }
     assert c.x == 1.0 && c.y == 2.5
@@ -203,4 +203,47 @@ test "multiple shells and holes combine before rounding even when one ring needs
     assert g.area()? == coordinate(m.w, std.bigint.BigInt.one(), 2 * (unit.to_i64() - 1075) - 1)?
     let .Some(c) = g.centroid()? else { assert false; return }
     assert same(c, center_of(m, 3, unit)?)
+}
+
+test "paired centroid lanes handle odd and even edge counts, exact shifts and unshifted axes" {
+    for count in [13u64, 14, 15, 16, 127, 128] {
+        for offset in [0.0f64, 1e9, -1e9] {
+            let xy: Vec<f64> = [offset, offset]
+            for i in 1..count {
+                xy.push(offset + i.to_f64())
+                xy.push(offset + (i % 7).to_f64() / 3.0)
+            }
+            xy.push(offset + count.to_f64())
+            xy.push(offset - 1.0)
+            xy.push(offset)
+            xy.push(offset)
+            let g = shape(.Polygon, [move xy])?
+            let (m, unit) = polygon_moments(g, true, false)
+            let expected = center_of(m, 3, unit)?
+            let .Some(c) = g.centroid()? else { assert false; return }
+            assert same(c, expected)
+            let quick = estimate(g, .Quick)
+            assert (quick is .Some(_)) == (offset != 0.0 && count >= 14)
+            if quick is .Some(t) {
+                let w = split_sum(t.w.hi, t.w.lo)
+                assert local_coordinate(t.x, w, t.origin.x, t.span.x, t.bound) == .Some(expected.x)
+                assert local_coordinate(t.y, w, t.origin.y, t.span.y, t.bound) == .Some(expected.y)
+            }
+        }
+    }
+}
+
+test "a compact polygon at a rounding midpoint declines the ordinary product estimate" {
+    let next = std.f64.from_bits(1.0f64.to_bits() + 1)
+    let xy: Vec<f64> = []
+    for i in 0..8u64 { xy.push(1.0); xy.push(1.0 + i.to_f64() / 1024.0) }
+    for i in 0..8u64 { xy.push(next); xy.push(1.0 + (7 - i).to_f64() / 1024.0) }
+    xy.push(1.0)
+    xy.push(1.0)
+    let g = shape(.Polygon, [move xy])?
+    let .Some(t) = estimate(g, .Quick) else { assert false; return }
+    let w = split_sum(t.w.hi, t.w.lo)
+    assert local_coordinate(t.x, w, t.origin.x, t.span.x, t.bound) is .None
+    let .Some(c) = g.centroid()? else { assert false; return }
+    assert c.x == 1.0 && c.y == 1.0 + 3.5 / 1024.0
 }

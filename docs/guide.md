@@ -159,7 +159,8 @@ line or ring as one point. A standalone linear ring counts as linework.
 
 **Precision and cost.** All methods reject NaN and infinity with `RelateError.NonFinite`. Check validity before
 measuring invalid polygons. Measurements do no repair or union. For compact single shells, area and centroid first
-try a [local calculation with an error bound](moments.md). When that check is inconclusive, moderate inputs keep
+try a [local calculation with an error bound](moments.md). Centroid processes pairs of edges
+and retries with split products when ordinary products cannot establish both coordinates. When that check is inconclusive, moderate inputs keep
 the running sums in four floating-point slots. Area pairs each x with the difference of its neighboring
 y values. Centroid combines the two endpoint coordinates for each axis and keeps any rounding error as
 a separate term. For example, the exact sum of 1 and 2⁻⁵⁴ needs two terms. If a residual does not fit, the entire

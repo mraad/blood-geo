@@ -88,6 +88,9 @@ examples/run.sh                 # builds the examples and checks their output
 ~/.local/blood/blood test geo   # the unit tests
 ```
 
+Version **0.5.9** computes two polygon edges at a time and checks the rounding of each
+centroid coordinate. See the [algorithm](docs/moments.md) and [measurements](results/zones/centroid.md).
+
 Version **0.5.8** checks local area and centroid estimates against rounding boundaries.
 Holes and multiple polygons now retry only the rings that need integer arithmetic.
 See the [accuracy argument and examples](docs/moments.md) and the [benchmark results](results/zones/local.md).

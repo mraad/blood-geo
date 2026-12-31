@@ -190,31 +190,77 @@ priv fn compensated(mut s: Dd, p: Dd) {
     s.lo += e + p.lo
 }
 
-// The leading product is exact as a pair. Only the small corrections round.
+@derive(Copy)
+priv struct Block { priv hi: simd<f64, 2>, priv lo: simd<f64, 2> }
+
 @inline
-priv fn weighted(a: Dd, b: Dd) -> Dd {
-    let p = dd_mul(dd(a.hi), dd(b.hi))
-    p.lo += a.lo * b.hi + a.hi * b.lo
+priv fn block_sum(a: simd<f64, 2>, b: simd<f64, 2>) -> Block {
+    let s = a + b
+    let v = s - a
+    Block { hi: s, lo: (a - (s - v)) + (b - v) }
+}
+
+@inline
+priv fn block_product(a: simd<f64, 2>, b: simd<f64, 2>) -> Block {
+    let split = std.simd.f64x2.splat(SPLIT)
+    let c = a * split
+    let d = b * split
+    let h = c - (c - a)
+    let k = d - (d - b)
+    let p = a * b
+    Block { hi: p, lo: (((h * k - p) + h * (b - k)) + (a - h) * k) + (a - h) * (b - k) }
+}
+
+@inline
+priv fn block_add(mut s: Block, p: Block) {
+    let pair = block_sum(s.hi, p.hi)
+    s.hi = pair.hi
+    s.lo = s.lo + (pair.lo + p.lo)
+}
+
+@inline
+priv fn block_weight(a: Block, b: Block) -> Block {
+    let p = block_product(a.hi, b.hi)
+    p.lo = p.lo + (a.lo * b.hi + a.hi * b.lo)
     p
+}
+
+priv fn fold_block(s: Block) -> Dd {
+    let sum = split_sum(s.hi.lane(0), s.hi.lane(1))
+    sum.lo += s.lo.reduce_add()
+    sum
 }
 
 priv struct Estimate { priv origin: Point, priv w: Dd, priv x: Dd, priv y: Dd, priv bound: f64, priv span: Point }
 
-priv fn estimate(g: Geom, center: bool) -> Option<Estimate> {
+@derive(Copy, Eq)
+priv enum MomentMode { Area, Quick, Split }
+
+priv fn estimate(g: Geom, mode: MomentMode) -> Option<Estimate> {
     if !g.is_moderate || g.elems.len() != 1 || g.elems[0].kind != .Polygon || g.rings.len() != 1 { return .None }
     let n = g.xs.len()
     if n < 4 || n > 16384 { return .None }
     let box = g.rings[0].envelope
     let ox = local_origin(g.xs[0], box.x0, box.x1)
     let oy = local_origin(g.ys[0], box.y0, box.y1)
-    if ox == 0.0 || oy == 0.0 { return .None }
+    // Split products also work on an untranslated axis. Bound it by the maximum magnitude.
+    if mode != .Split && (ox == 0.0 || oy == 0.0) { return .None }
     let dx = box.x1 - box.x0
     let dy = box.y1 - box.y0
+    if ox == 0.0 { dx = greatest(box.x0.abs(), box.x1.abs()) }
+    if oy == 0.0 { dy = greatest(box.y0.abs(), box.y1.abs()) }
+    let quick = mode == .Quick
+    if quick {
+        // Skip the extra pass where local errors tend to exceed the global rounding interval.
+        if n < 16 || 32.0 * dx > ox.abs() || 32.0 * dy > oy.abs() { return .None }
+        ox = box.x0 + 0.5 * dx
+        oy = box.y0 + 0.5 * dy
+    }
     let count = n.to_f64()
     // See docs/moments.md for the n³ bound on the discarded correction terms.
     let bound = 2e-30 * count * count * count * dx * dy
     let s = Estimate { origin: Point { x: ox, y: oy }, w: dd(0.0), x: dd(0.0), y: dd(0.0), bound, span: Point { x: dx, y: dy } }
-    if !center {
+    if mode == .Area {
         for i in 1..n - 1 {
             let x = g.xs[i] - ox
             let y = g.ys[i + 1] - g.ys[i - 1]
@@ -222,26 +268,57 @@ priv fn estimate(g: Geom, center: bool) -> Option<Estimate> {
         }
         return .Some(s)
     }
-    let x = g.xs[1] - ox
-    let y = g.ys[1] - oy
-    for i in 2..n - 1 {
-        let u = g.xs[i] - ox
-        let v = g.ys[i] - oy
-        let l = dd_mul(dd(x), dd(v))
-        let r = dd_mul(dd(y), dd(u))
-        let cross = split_sum(l.hi, -r.hi)
-        cross.lo += l.lo - r.lo
-        compensated(mut s.w, cross)
-        compensated(mut s.x, weighted(split_sum(x, u), cross))
-        compensated(mut s.y, weighted(split_sum(y, v), cross))
-        x = u
-        y = v
+    let zero = std.simd.f64x2.splat(0.0)
+    let bx = std.simd.f64x2.splat(ox)
+    let by = std.simd.f64x2.splat(oy)
+    let sw = Block { hi: zero, lo: zero }
+    let sx = sw
+    let sy = sw
+    let xs = g.xs.view_of()
+    let ys = g.ys.view_of()
+    let magnitude = zero
+    // Pair consecutive edges. Duplicate the closing vertex for a zero-length last lane.
+    for k in 0..n / 2 {
+        let j = 2 * k
+        let x = std.simd.f64x2.load_slice(xs, j) - bx
+        let y = std.simd.f64x2.load_slice(ys, j) - by
+        let u = (if j + 2 == n { std.simd.f64x2.splat(xs[j + 1]) } else { std.simd.f64x2.load_slice(xs, j + 1) }) - bx
+        let v = (if j + 2 == n { std.simd.f64x2.splat(ys[j + 1]) } else { std.simd.f64x2.load_slice(ys, j + 1) }) - by
+        if quick {
+            // Neighbor differences are exact here. Short edges keep the error bound small.
+            let l = x * (v - y)
+            let r = y * (u - x)
+            let det = l - r
+            magnitude = magnitude + (l.abs() + r.abs())
+            block_add(mut sw, Block { hi: det, lo: zero })
+            block_add(mut sx, Block { hi: (x + u) * det, lo: zero })
+            block_add(mut sy, Block { hi: (y + v) * det, lo: zero })
+            continue
+        }
+        let l = block_product(x, v)
+        let r = block_product(y, u)
+        let cross = block_sum(l.hi, zero - r.hi)
+        cross.lo = cross.lo + (l.lo - r.lo)
+        block_add(mut sw, cross)
+        block_add(mut sx, block_weight(block_sum(x, u), cross))
+        block_add(mut sy, block_weight(block_sum(y, v), cross))
+    }
+    s.w = fold_block(sw)
+    s.x = fold_block(sx)
+    s.y = fold_block(sy)
+    if quick {
+        s.bound += 2.6e-16 * magnitude.reduce_add()
+        let rx = greatest(ox - box.x0, box.x1 - ox)
+        let ry = greatest(oy - box.y0, box.y1 - oy)
+        s.span = Point { x: 4.0 * rx, y: 4.0 * ry }
     }
     .Some(s)
 }
 
 priv fn local_coordinate(num: Dd, weight: Dd, origin: f64, span: f64, bound: f64) -> Option<f64> {
-    let q = origin + (num.hi + num.lo) / (3.0 * weight.hi)
+    // A better proposal can avoid a retry. Only the residual below decides acceptance.
+    let delta = dd_div(split_sum(num.hi, num.lo), dd_mul(dd(3.0), weight))
+    let q = dd_add(dd(origin), delta).hi
     if !is_moderate(q) { return .None }
     let shift = origin - q
     if !is_exact_difference(origin, q, shift) { return .None }
@@ -258,7 +335,7 @@ priv fn local_coordinate(num: Dd, weight: Dd, origin: f64, span: f64, bound: f64
 /// Sum of polygon areas in square coordinate units.
 pub fn Geom.area(g: Geom) -> f64 fails { RelateError } {
     if !g.is_finite { fail .NonFinite }
-    if estimate(g, false) is .Some(t) {
+    if estimate(g, .Area) is .Some(t) {
         let w = split_sum(t.w.hi, t.w.lo)
         if certified(w, t.bound) { return w.hi.abs() * 0.5 }
     }
@@ -326,7 +403,8 @@ pub fn Geom.centroid(g: Geom) -> Option<Point> fails { RelateError } {
     if !g.is_finite { fail .NonFinite }
     if g.xs.is_empty() { return .None }
     if g.xs.len() == 1 { return .Some(point_at(g, 0)) }
-    if estimate(g, true) is .Some(t) {
+    for mode in [MomentMode.Quick, MomentMode.Split] {
+        let .Some(t) = estimate(g, mode) else { continue }
         let w = split_sum(t.w.hi, t.w.lo)
         if w.hi.abs() > 1024.0 * t.bound &&
             local_coordinate(t.x, w, t.origin.x, t.span.x, t.bound) is .Some(x) &&
