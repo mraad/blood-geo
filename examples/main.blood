@@ -95,6 +95,10 @@ priv fn repair() needs { std.sys.Stdio } fails { geo.Error, geo.RelateError, geo
     let fixed = bow_tie.repair()?
     let encoded = fixed.to_wkb()?
     let restored = geo.Geom.from_wkb(encoded.view_of())?
+    let xdr = fixed.to_wkb_ordered(.BigEndian)?
+    let decoded = geo.Geom.from_wkb(xdr.view_of())?
+    let ndr = decoded.to_wkb_ordered(.LittleEndian)?
+    std.sys.Stdio.write_out("WKB byte orders: same bytes after conversion ${ndr.view_of() == encoded.view_of()}\n")?
     std.sys.Stdio.write_out("WKB round trip: same shape ${restored.equals(fixed)?}\n")?
     std.sys.Stdio.write_out("bow tie: in range ${bow_tie.fits(degrees)}, valid ${bow_tie.is_valid()?}\n")?
     std.sys.Stdio.write_out("repaired: ${fixed.elems()[0].kind}, valid ${fixed.is_valid()?}\n")?

@@ -24,7 +24,7 @@ let is_match = road.relates_as(parcel, "T*T***T**")?
 
 | To do this | Use |
 |---|---|
-| Export a constructed or repaired shape | [`to_wkb`](docs/guide.md#write-wkb) |
+| Export a constructed or repaired shape | [`to_wkb`, `to_wkb_ordered`](docs/guide.md#write-wkb) |
 | Read a record with a size and complexity budget | [`Geom.from_wkb_limited`](docs/guide.md#bound-a-wkb-record) |
 | Ask one question about two shapes | `intersects`, `disjoint`, `equals`, `touches`, `crosses`, `within`, `contains`, `overlaps`, `covers`, `covered_by` |
 | Get the full DE-9IM matrix, or compare it with a pattern | `relate`, `relates_as` |
@@ -35,7 +35,7 @@ let is_match = road.relates_as(parcel, "T*T***T**")?
 | Find the first broken rule and its location in the geometry | [`validation_issue`](docs/guide.md#find-a-validation-problem) |
 | Make a valid shape from an invalid one. No other call does this | `repair` |
 
-It reads and writes little-endian 2D WKB, including empty and invalid shapes. For valid shapes the answer is exact. Invalid shapes have no exact answer: `geo`
+It reads and writes 2D WKB in either byte order, including empty and invalid shapes. For valid shapes the answer is exact. Invalid shapes have no exact answer: `geo`
 uses the method of JTS and GEOS. If the answer needs a NaN or an infinity, the call fails with `RelateError`.
 
 ## Results

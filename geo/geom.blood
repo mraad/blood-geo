@@ -8,7 +8,7 @@ namespace geo
 
 @derive(Copy, Eq, Show)
 pub enum Error {
-    /// Big-endian WKB, or a type with Z, M or an SRID.
+    /// An unknown byte order, or a type with Z, M or an SRID.
     NotSupported,
     /// Bytes are missing, or left over.
     BadLength,

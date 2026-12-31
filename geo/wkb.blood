@@ -1,4 +1,4 @@
-/// Reads and writes WKB (Well-Known Binary) of all 2D types, little-endian. The bytes can come from outside.
+/// Reads and writes WKB (Well-Known Binary) of all 2D types in either byte order. The bytes can come from outside.
 namespace geo
 
 /// Inclusive totals for one WKB record, including all members of a collection.
@@ -11,22 +11,27 @@ pub struct WkbLimits {
     pub max_depth: u64,
 }
 
-priv fn f64_at(b: [u8], at: u64) -> f64 { std.f64.from_bits(std.bytes.load_u64_le(b, at)) }
+@derive(Copy, Eq, Show)
+pub enum ByteOrder { LittleEndian, BigEndian }
 
-priv fn next_u32(b: [u8], mut at: u64) -> u32 fails { Error } {
+priv fn f64_at(b: [u8], at: u64, order: ByteOrder) -> f64 {
+    std.f64.from_bits(if order == .LittleEndian { std.bytes.load_u64_le(b, at) } else { std.bytes.load_u64_be(b, at) })
+}
+
+priv fn next_u32(b: [u8], mut at: u64, order: ByteOrder) -> u32 fails { Error } {
     if b.len() - at < 4 { fail .BadLength }
-    let v = std.bytes.load_u32_le(b, at)
+    let v = if order == .LittleEndian { std.bytes.load_u32_le(b, at) } else { std.bytes.load_u32_be(b, at) }
     at += 4
     v
 }
 
 /// One ring of `count` vertices.
-priv fn add_ring(b: [u8], mut at: u64, mut to: Builder, limits: WkbLimits, count: u64) fails { Error } {
+priv fn add_ring(b: [u8], mut at: u64, mut to: Builder, limits: WkbLimits, order: ByteOrder, count: u64) fails { Error } {
     if (b.len() - at) / 16 < count { fail .BadLength }
     if count > limits.max_vertices - to.g.xs.len() { fail .LimitExceeded }
     to.ring()?
     for _ in 0..count {
-        to.vertex(f64_at(b, at), f64_at(b, at + 8))?
+        to.vertex(f64_at(b, at, order), f64_at(b, at + 8, order))?
         at += 16
     }
 }
@@ -47,9 +52,13 @@ priv fn kind_of(code: u32) -> Kind fails { Error } {
 /// [[Builder.begin]] limits the recursion.
 priv fn add_geometry(b: [u8], mut at: u64, mut to: Builder, limits: WkbLimits) fails { Error } {
     if at == b.len() { fail .BadLength }
-    if b[at] != 1 { fail .NotSupported }
+    let order: ByteOrder = match b[at] {
+        0 => .BigEndian,
+        1 => .LittleEndian,
+        _ => { fail .NotSupported }
+    }
     at += 1
-    let kind = kind_of(next_u32(b, mut at)?)?
+    let kind = kind_of(next_u32(b, mut at, order)?)?
     if to.g.elems.len() >= limits.max_elements || MAX_DEPTH - to.room >= limits.max_depth { fail .LimitExceeded }
     to.begin(kind)?
     // Even an empty point, line or polygon occupies one ring in Builder.end.
@@ -57,17 +66,21 @@ priv fn add_geometry(b: [u8], mut at: u64, mut to: Builder, limits: WkbLimits) f
     if kind == .Point {
         if b.len() - at < 16 { fail .BadLength }
         // WKB has no empty point. Two NaN values are the usual sign for it.
-        if f64_at(b, at).is_nan() && f64_at(b, at + 8).is_nan() { at += 16 } else { add_ring(b, mut at, mut to, limits, 1)? }
+        if f64_at(b, at, order).is_nan() && f64_at(b, at + 8, order).is_nan() {
+            at += 16
+        } else {
+            add_ring(b, mut at, mut to, limits, order, 1)?
+        }
     } else {
-        let count = next_u32(b, mut at)?.to_u64()
+        let count = next_u32(b, mut at, order)?.to_u64()
         if kind == .Line {
-            add_ring(b, mut at, mut to, limits, count)?
+            add_ring(b, mut at, mut to, limits, order, count)?
         } else {
             for _ in 0..count {
                 if kind == .Polygon {
                     if to.g.rings.len() >= limits.max_rings { fail .LimitExceeded }
-                    let n = next_u32(b, mut at)?.to_u64()
-                    add_ring(b, mut at, mut to, limits, n)?
+                    let n = next_u32(b, mut at, order)?.to_u64()
+                    add_ring(b, mut at, mut to, limits, order, n)?
                 } else {
                     add_geometry(b, mut at, mut to, limits)?
                 }
@@ -95,7 +108,7 @@ pub fn Geom.from_wkb_limited(b: [u8], limits: WkbLimits) -> Geom fails { Error }
     Builder.finish(move to)?
 }
 
-priv fn wkb_code(kind: Kind) -> u32 {
+priv fn wkb_code(kind: Kind) -> u64 {
     match kind {
         .Point => 1,
         .Line | .LinearRing => 2,
@@ -107,19 +120,28 @@ priv fn wkb_code(kind: Kind) -> u32 {
     }
 }
 
-priv fn write_count(mut out: std.bytes.Bytes, count: u64) fails { Error } {
+priv fn write_coord(mut out: std.bytes.Bytes, order: ByteOrder, v: f64) {
+    if order == .LittleEndian { out.push_u64_le(v.to_bits()) } else { out.push_u64_be(v.to_bits()) }
+}
+
+priv fn write_u32(mut out: std.bytes.Bytes, order: ByteOrder, count: u64) fails { Error } {
     if count > std.u32.MAX.to_u64() { fail .BadCount }
-    out.push_u32_le(count.to_u32())
+    if order == .LittleEndian { out.push_u32_le(count.to_u32()) } else { out.push_u32_be(count.to_u32()) }
 }
 
 /// Little-endian 2D WKB. A standalone linear ring becomes a line.
 pub fn Geom.to_wkb(g: Geom) -> std.bytes.Bytes fails { Error } {
+    g.to_wkb_ordered(.LittleEndian)?
+}
+
+/// Writes every member in the requested byte order.
+pub fn Geom.to_wkb_ordered(g: Geom, order: ByteOrder) -> std.bytes.Bytes fails { Error } {
     let out = std.bytes.Bytes.new()
     // Elements already follow WKB order. Skip grandchildren when counting members.
     for i in 0..g.elems.len() {
         let e = g.elems[i]
-        out.push_byte(1)
-        out.push_u32_le(wkb_code(e.kind))
+        out.push_byte(if order == .LittleEndian { 1 } else { 0 })
+        write_u32(mut out, order, wkb_code(e.kind))?
         if e.kind.is_container() {
             let count: u64 = 0
             let child = i + 1
@@ -127,29 +149,29 @@ pub fn Geom.to_wkb(g: Geom) -> std.bytes.Bytes fails { Error } {
                 count += 1
                 child = g.elems[child].end
             }
-            write_count(mut out, count)?
+            write_u32(mut out, order, count)?
             continue
         }
         if e.kind == .Polygon {
             if e.is_empty && e.ring_count == 1 {
-                out.push_u32_le(0)
+                write_u32(mut out, order, 0)?
                 continue
             }
-            write_count(mut out, e.ring_count)?
+            write_u32(mut out, order, e.ring_count)?
         }
         for r in g.rings[e.first_ring..e.first_ring + e.ring_count] {
             if e.kind != .Point {
-                write_count(mut out, r.count)?
+                write_u32(mut out, order, r.count)?
             } else if r.count == 0 {
-                out.push_u64_le(std.f64.NAN.to_bits())
-                out.push_u64_le(std.f64.NAN.to_bits())
+                write_coord(mut out, order, std.f64.NAN)
+                write_coord(mut out, order, std.f64.NAN)
             } else if g.xs[r.first].is_nan() && g.ys[r.first].is_nan() {
                 // This pair is reserved for POINT EMPTY.
                 fail .NotFinite
             }
             for v in r.first..r.first + r.count {
-                out.push_u64_le(g.xs[v].to_bits())
-                out.push_u64_le(g.ys[v].to_bits())
+                write_coord(mut out, order, g.xs[v])
+                write_coord(mut out, order, g.ys[v])
             }
         }
     }

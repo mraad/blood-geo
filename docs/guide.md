@@ -81,7 +81,20 @@ std.sys.Stdio.write_out("WKB round trip: same shape ${restored.equals(fixed)?}\n
 ```
 
 Call `to_wkb()` on the original shape to keep it unchanged. Writing does no validation, repair or reprojection.
-Each geometry has a little-endian header and a 2D type code. Collections keep their member order.
+Both readers use the byte-order marker of each geometry. A collection can mix big-endian (XDR, marker 0)
+and little-endian (NDR, marker 1) members. Any other marker gives `Error.NotSupported`.
+The same resource limits apply across all members.
+
+`to_wkb()` defaults to little-endian. Use `to_wkb_ordered(.BigEndian)` for a database or protocol
+that requires XDR. The writer uses the chosen order throughout the record and keeps the original member order.
+
+```blood
+let xdr = fixed.to_wkb_ordered(.BigEndian)?
+let decoded = geo.Geom.from_wkb(xdr.view_of())?
+let ndr = decoded.to_wkb_ordered(.LittleEndian)?
+```
+
+The byte order changes only the encoding.
 Coordinates keep their original double-precision bits. There is no SRID, Z or M.
 
 - A polygon with just an empty shell uses zero rings. A container with empty members keeps them. A container without members uses a count of zero.
@@ -272,6 +285,6 @@ largest coordinate. [known.md](known.md#repair) has the differences.
 
 ## Limits
 
-- 2D only. No Z, M, SRID or curves, and only little-endian WKB.
+- 2D only. No Z, M, SRID or curves. WKB supports both byte orders.
 - No intersection, union or buffer. Only `repair` makes a new geometry.
 - Blood is pre-alpha. This project works with version 0.0.28, and another version can break it.
