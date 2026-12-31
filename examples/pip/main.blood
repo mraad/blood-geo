@@ -12,13 +12,6 @@ priv struct Table { priv ids: Vec<Vec<u8>>, priv geoms: Vec<geo.Geom> }
 @derive(Copy)
 priv struct Found { priv first: u64, priv count: u64 }
 
-priv fn nibble(c: u8, line: u64) -> u8 fails { BadRow } {
-    if c >= '0' && c <= '9' { return c - '0' }
-    if c >= 'A' && c <= 'F' { return c - 'A' + 10 }
-    if c >= 'a' && c <= 'f' { return c - 'a' + 10 }
-    fail BadRow { line }
-}
-
 priv const BATCH: u64 = 65536
 
 priv fn add_row(mut table: Table, b: [u8], line: u64, zones: bool) fails { BadRow } {
@@ -41,7 +34,9 @@ priv fn add_row(mut table: Table, b: [u8], line: u64, zones: bool) fails { BadRo
     let wkb = Vec.with_capacity<u8>(size)
     let k = last + 1
     while k < b.len() {
-        wkb.push(nibble(b[k], line)? * 16 + nibble(b[k + 1], line)?)
+        let .Some(hi) = std.enc.hex_nibble(b[k]) else { fail BadRow { line } }
+        let .Some(lo) = std.enc.hex_nibble(b[k + 1]) else { fail BadRow { line } }
+        wkb.push(hi * 16 + lo)
         k += 2
     }
     let .Ok(g) = try geo.Geom.from_wkb_limited(wkb.view_of(), limits) else { fail BadRow { line } }

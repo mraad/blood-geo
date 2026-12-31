@@ -1,0 +1,25 @@
+namespace bench
+
+test "a benchmark rejects empty or mismatched sets before timing" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let empty = Vec.filled<u8>(40, 0)
+        for count in [Option.Some(1u64), .None] {
+            let rejected = try { run_file(empty.view_of(), 1, count)?; false } catch {
+                BadInput { .. } => true,
+                _ => ?,
+            }
+            assert rejected
+        }
+        let b = std.bytes.Bytes.new()
+        b.push_u64_le(1)
+        b.push_u64_le(3)
+        b.push_u64_le(4)
+        for v in [0.0f64, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0] { b.push_u64_le(v.to_bits()) }
+        b.push_u64_le(2)
+        let mismatch = try { run_file(b.view_of(), 1, .None)?; false } catch {
+            BadInput { at } => at == b.len(),
+            _ => ?,
+        }
+        assert mismatch
+    }
+}

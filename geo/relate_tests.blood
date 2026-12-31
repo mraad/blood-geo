@@ -78,6 +78,12 @@ test "a point next to an empty line has an answer, and a bad pattern is an error
     assert empty.relate(mixed)? == "FFFFFF0F2"
     assert (try square.relates_as(square, "T*F**F**X")) is .Err(geo.RelateError.BadPattern)
     assert (try square.relates_as(square, "T*F")) is .Err(geo.RelateError.BadPattern)
+    let away = shape(.Point, [[5.0, 5.0]])?
+    let prepared = square.clone().prepare()
+    for pattern in ["", "T", "T*F", "T*********"] {
+        assert (try square.relates_as(away, pattern)) is .Err(geo.RelateError.BadPattern)
+        assert (try prepared.relates_as(away, pattern)) is .Err(geo.RelateError.BadPattern)
+    }
     assert (try square.relate(far)) is .Err(geo.RelateError.NonFinite)
 }
 

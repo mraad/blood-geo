@@ -129,6 +129,9 @@ A road through a park gives `1F20F1102`: the interiors share a line (`1`), and t
 `a.relates_as(b, "F***1****")` compares it with a pattern. `T` is any dimension, and `*` is anything. This pattern is "next to each
 other": the interiors don't meet, and the boundaries share a line.
 
+Use exactly nine bytes from `TF*012`. A short pattern such as `"T*"` raises `BadPattern` even for disjoint geometries.
+For compatibility with GEOS, lowercase `t` and `f` are accepted but always make the pattern return false.
+
 ## Prepare
 
 For many questions about one geometry, prepare it. `prepare` takes the geometry, so pass a `clone()` if you still need it.
@@ -267,7 +270,7 @@ before validation. A failed check propagates `RelateError`. Only `.None` means t
 |---|---|
 | `geo.Error` | The geometry can't be made: bytes are missing, a ring isn't closed, a count is wrong. The cases have comments in `geo/geom.blood` |
 | `RelateError.NonFinite` | The answer needs a point with a NaN or an infinity |
-| `RelateError.BadPattern` | The pattern doesn't have 9 symbols from `TF*012` |
+| `RelateError.BadPattern` | The pattern has a length other than nine bytes or contains an unknown symbol |
 | `RelateError.Degenerate` | An edge without a direction, or a node without edges |
 | `RepairError.OutOfRange` | The geometry isn't valid, and a coordinate other than 0 is below 1e-50 or above 1e50 without its sign |
 | `RepairError.Unsettled` | Rounding makes the edges cross again after each cut. It is very rare |

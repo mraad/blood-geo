@@ -18,6 +18,8 @@ doesn't apply to map data. `geo` 0.3.0 has the exact answer for all of them.
 
 ## Where there is no exact answer
 
+GEOS can return false for a short pattern when the envelopes are disjoint. Both plain and prepared queries in `geo` check the pattern length first and return `BadPattern` in that case.
+
 For invalid shapes, NaN and infinity, `geo` uses the method of JTS and must not crash. With NaN and infinity a few results depend on how `std::sort` orders equal
 items, and `geo/gnu_sort.blood` has the steps of libstdc++.
 

@@ -18,7 +18,7 @@ priv struct Engine {
 }
 
 /// The cells that follow from the dimensions alone.
-priv fn raise_dimensions(mut p: Progress, a: Side, b: Side) fails { RelateError } {
+priv fn raise_dimensions(mut p: Progress, a: Side, b: Side) {
     let da = a.real_dim
     let db = b.real_dim
     if da >= 0 && db >= 0 {
@@ -26,26 +26,26 @@ priv fn raise_dimensions(mut p: Progress, a: Side, b: Side) fails { RelateError 
         // The geometry of higher dimension always has a part outside the other.
         let is_a_low = da < db
         let high = std.num.max(da, db)
-        raise(mut p, is_a_low, .Exterior, .Interior, high)?
-        if high == 2 && std.num.min(da, db) == 0 { raise(mut p, is_a_low, .Exterior, .Boundary, 1)? }
+        raise(mut p, is_a_low, .Exterior, .Interior, high)
+        if high == 2 && std.num.min(da, db) == 0 { raise(mut p, is_a_low, .Exterior, .Boundary, 1) }
         return
     }
-    if da >= 0 { raise_alone(mut p, a, true)? }
-    if db >= 0 { raise_alone(mut p, b, false)? }
+    if da >= 0 { raise_alone(mut p, a, true) }
+    if db >= 0 { raise_alone(mut p, b, false) }
 }
 
 /// The cells of a geometry whose partner is empty.
-priv fn raise_alone(mut p: Progress, s: Side, is_a: bool) fails { RelateError } {
+priv fn raise_alone(mut p: Progress, s: Side, is_a: bool) {
     if s.dim == 1 {
-        if has_boundary(s) { raise(mut p, is_a, .Boundary, .Exterior, 0)? }
+        if has_boundary(s) { raise(mut p, is_a, .Boundary, .Exterior, 0) }
     }
-    if s.dim == 2 { raise(mut p, is_a, .Boundary, .Exterior, 1)? }
-    raise(mut p, is_a, .Interior, .Exterior, s.dim)?
+    if s.dim == 2 { raise(mut p, is_a, .Boundary, .Exterior, 1) }
+    raise(mut p, is_a, .Interior, .Exterior, s.dim)
 }
 
 /// Both geometries are sets of points: compare the sorted lists.
-priv fn points_on_points(mut p: Progress, a: PointSet, b: PointSet, is_finite: bool) fails { RelateError } {
-    if !is_finite { return sets_on_sets(mut p, a.tree, b.tree)? }
+priv fn points_on_points(mut p: Progress, a: PointSet, b: PointSet, is_finite: bool) {
+    if !is_finite { return sets_on_sets(mut p, a.tree, b.tree) }
     let na = a.sorted.len()
     let nb = b.sorted.len()
     let i: u64 = 0
@@ -59,9 +59,9 @@ priv fn points_on_points(mut p: Progress, a: PointSet, b: PointSet, is_finite: b
             compare_points(a.sorted[i], b.sorted[j])
         }
         match c {
-            .Equal => { raise(mut p, true, .Interior, .Interior, 0)? }
-            .Less => { raise(mut p, true, .Interior, .Exterior, 0)? }
-            .Greater => { raise(mut p, true, .Exterior, .Interior, 0)? }
+            .Equal => { raise(mut p, true, .Interior, .Interior, 0) }
+            .Less => { raise(mut p, true, .Interior, .Exterior, 0) }
+            .Greater => { raise(mut p, true, .Exterior, .Interior, 0) }
         }
         if c != .Greater { i += 1 }
         if c != .Less { j += 1 }
@@ -69,20 +69,20 @@ priv fn points_on_points(mut p: Progress, a: PointSet, b: PointSet, is_finite: b
 }
 
 /// The same as [[points_on_points]], in the order of GEOS.
-priv fn sets_on_sets(mut p: Progress, a: GnuSet, b: GnuSet) fails { RelateError } {
+priv fn sets_on_sets(mut p: Progress, a: GnuSet, b: GnuSet) {
     let common: u64 = 0
     let i = set_end(b, true)
     while i != NONE {
         if set_find(a, b.nodes[i].key).is_some() {
             common += 1
-            raise(mut p, true, .Interior, .Interior, 0)?
+            raise(mut p, true, .Interior, .Interior, 0)
         } else {
-            raise(mut p, true, .Exterior, .Interior, 0)?
+            raise(mut p, true, .Exterior, .Interior, 0)
         }
         if p.known.is_some() { return }
         i = set_step(b, i, false)
     }
-    if common < a.nodes.len() { raise(mut p, true, .Interior, .Exterior, 0)? }
+    if common < a.nodes.len() { raise(mut p, true, .Interior, .Exterior, 0) }
 }
 
 /// Every point of one geometry against the other. `is_a`: the points are from A. True if a point decided the answer.
@@ -102,11 +102,11 @@ fails { NonFinite, RelateError } {
         // A point inside a line or a polygon of the same geometry adds nothing.
         if me.real_dim > 0 && locate(g, me, q, false, .None)?.dim != 0 { continue }
         let t = locate(o, other, q, false, .None)?
-        raise(mut p, is_a, .Interior, t.location, 0)?
+        raise(mut p, is_a, .Interior, t.location, 0)
         // Around the point, the area of the other geometry has nothing of this one.
         if t.dim == 2 && t.location != .Exterior {
-            raise(mut p, is_a, .Exterior, .Interior, 2)?
-            if t.location == .Boundary { raise(mut p, is_a, .Exterior, .Boundary, 1)? }
+            raise(mut p, is_a, .Exterior, .Interior, 2)
+            if t.location == .Boundary { raise(mut p, is_a, .Exterior, .Boundary, 1) }
         }
         if p.known.is_some() { return true }
     }
@@ -119,13 +119,13 @@ fails { NonFinite, RelateError } {
     let end = locate_end(g, me, q)?
     if end.dim != 1 { return false }
     let t = locate(o, other, q, false, .None)?
-    raise(mut p, is_a, end.location, t.location, 0)?
+    raise(mut p, is_a, end.location, t.location, 0)
     if other.real_dim >= 0 {
         // Next to its end, the line leaves a point of the other geometry.
-        if t.dim == 0 || (t.dim == 1 && t.location == .Exterior) { raise(mut p, is_a, .Interior, .Exterior, 1)? }
+        if t.dim == 0 || (t.dim == 1 && t.location == .Exterior) { raise(mut p, is_a, .Interior, .Exterior, 1) }
         if t.dim == 2 && t.location != .Boundary {
-            raise(mut p, is_a, .Interior, t.location, 1)?
-            raise(mut p, is_a, .Exterior, t.location, 2)?
+            raise(mut p, is_a, .Interior, t.location, 1)
+            raise(mut p, is_a, .Exterior, t.location, 2)
         }
     }
     t.location == .Exterior && end.location == .Boundary
@@ -144,10 +144,10 @@ priv fn has_many_points(p: Progress, g: Geom, me: Side, o: Geom, other: Side) ->
 }
 
 /// The cells from a boundary point of an area that lies inside an area of the other geometry, or outside it.
-priv fn raise_boundary_in(mut p: Progress, is_a: bool, l: Location) fails { RelateError } {
-    raise(mut p, is_a, .Interior, l, 2)?
-    raise(mut p, is_a, .Boundary, l, 1)?
-    raise(mut p, is_a, .Exterior, l, 2)?
+priv fn raise_boundary_in(mut p: Progress, is_a: bool, l: Location) {
+    raise(mut p, is_a, .Interior, l, 2)
+    raise(mut p, is_a, .Boundary, l, 1)
+    raise(mut p, is_a, .Exterior, l, 2)
 }
 
 /// Whether [[raise_boundary_in]] has nothing to add.
@@ -182,7 +182,7 @@ fails { NonFinite, RelateError } {
             if (t.dim == 1 && t.location != .Exterior) || t.location == .Boundary { continue }
             let l: Location = if t.dim == 2 { t.location } else { .Exterior }
             if has_boundary_in(p, is_a, l == .Interior) || locate(g, me, q, true, .None)?.location != .Boundary { continue }
-            raise_boundary_in(mut p, is_a, l)?
+            raise_boundary_in(mut p, is_a, l)
             if p.known.is_some() { return }
         }
     }
@@ -194,29 +194,29 @@ fails { NonFinite, RelateError } {
     let at = locate(g, me, q, true, .None)?.location
     let t = locate(o, other, q, false, .None)?
     if t.location == .Exterior {
-        raise(mut p, is_a, .Interior, .Exterior, 2)?
-        if at == .Boundary { raise(mut p, is_a, .Boundary, .Exterior, 1)? }
+        raise(mut p, is_a, .Interior, .Exterior, 2)
+        if at == .Boundary { raise(mut p, is_a, .Boundary, .Exterior, 1) }
         return at == .Boundary
     }
     if t.dim == 0 {
-        raise(mut p, is_a, at, .Interior, 0)?
-        raise(mut p, is_a, .Interior, .Exterior, 2)?
-        if at == .Boundary { raise(mut p, is_a, .Boundary, .Exterior, 1)? }
+        raise(mut p, is_a, at, .Interior, 0)
+        raise(mut p, is_a, .Interior, .Exterior, 2)
+        if at == .Boundary { raise(mut p, is_a, .Boundary, .Exterior, 1) }
     } else if t.dim == 1 {
-        raise(mut p, is_a, at, t.location, 0)?
-        raise(mut p, is_a, .Interior, .Exterior, 2)?
+        raise(mut p, is_a, at, t.location, 0)
+        raise(mut p, is_a, .Interior, .Exterior, 2)
     } else if t.location == .Interior {
-        raise(mut p, is_a, .Interior, .Interior, 2)?
+        raise(mut p, is_a, .Interior, .Interior, 2)
         if at == .Boundary {
-            raise(mut p, is_a, .Boundary, .Interior, 1)?
-            raise(mut p, is_a, .Exterior, .Interior, 2)?
+            raise(mut p, is_a, .Boundary, .Interior, 1)
+            raise(mut p, is_a, .Exterior, .Interior, 2)
         }
     } else if at == .Boundary {
-        raise(mut p, is_a, .Boundary, .Boundary, 0)?
+        raise(mut p, is_a, .Boundary, .Boundary, 0)
     } else {
-        raise(mut p, is_a, .Interior, .Interior, 2)?
-        raise(mut p, is_a, .Interior, .Boundary, 1)?
-        raise(mut p, is_a, .Interior, .Exterior, 2)?
+        raise(mut p, is_a, .Interior, .Interior, 2)
+        raise(mut p, is_a, .Interior, .Boundary, 1)
+        raise(mut p, is_a, .Interior, .Exterior, 2)
     }
     false
 }
@@ -310,18 +310,17 @@ priv struct ChainOf { priv is_a: bool, priv index: u64 }
 priv fn edges_with(s: Engine, is_a: bool) -> view Edges { if is_a { s.xa.edges } else { s.xb.edges } }
 
 /// Two segments of A and B that cross in their interiors.
-priv fn cross_segments_of_both(mut p: Progress, mut found: Found, s: Engine, is_u_a: bool, u: Segment, is_v_a: bool, v: Segment)
-fails { RelateError } {
+priv fn cross_segments_of_both(mut p: Progress, mut found: Found, s: Engine, is_u_a: bool, u: Segment, is_v_a: bool, v: Segment) {
     // Any contact is enough for the predicates that need no nodes.
-    if !needs_self_noding(p) { return raise(mut p, true, .Interior, .Interior, 0)? }
+    if !needs_self_noding(p) { return raise(mut p, true, .Interior, .Interior, 0) }
     let e: view Edges = edges_with(s, is_u_a)
     let o: view Edges = edges_with(s, is_v_a)
-    if e.paths[u.path].is_area && o.paths[v.path].is_area { raise(mut p, true, .Interior, .Interior, 2)? }
+    if e.paths[u.path].is_area && o.paths[v.path].is_area { raise(mut p, true, .Interior, .Interior, 2) }
     let at = crossing_spot(e.points[u.at], e.points[u.at + 1], o.points[v.at], o.points[v.at + 1])
     found.sections.push(section_at_crossing(e, u, at, o.points[v.at], o.points[v.at + 1]))
     found.sections.push(section_at_crossing(o, v, at, e.points[u.at], e.points[u.at + 1]))
     // This can end the search early. [[raise_nodes]] does the same for all nodes.
-    if quick_location(s.ga, s.a, at) is .Some(la) && quick_location(s.gb, s.b, at) is .Some(lb) { raise(mut p, true, la, lb, 0)? }
+    if quick_location(s.ga, s.a, at) is .Some(la) && quick_location(s.gb, s.b, at) is .Some(lb) { raise(mut p, true, la, lb, 0) }
 }
 
 /// The contact of two segments. Each contact point gives a section of both lines.
@@ -335,7 +334,7 @@ fails { NonFinite, RelateError } {
     if !boxes_meet(p1, p2, q1, q2) { return }
     let is_finite = s.a.is_finite
     let c = contacts_of(if is_finite { meeting_kind(p1, p2, q1, q2)? } else { meeting(p1, p2, q1, q2)? })
-    if c.is_proper && is_finite { return cross_segments_of_both(mut p, mut found, s, is_u_a, u, is_v_a, v)? }
+    if c.is_proper && is_finite { return cross_segments_of_both(mut p, mut found, s, is_u_a, u, is_v_a, v) }
     for k in 0..c.count {
         let q = c.points[k]
         if !c.is_proper && !(owns(edges_with(s, is_u_a), u, q) && owns(edges_with(s, is_v_a), v, q)) { continue }
@@ -350,10 +349,10 @@ fails { NonFinite, RelateError } {
             found.sections.push(move y)
         }
         if is_u_a == is_v_a { continue }
-        if is_crossing { raise(mut p, true, .Interior, .Interior, 2)? }
+        if is_crossing { raise(mut p, true, .Interior, .Interior, 2) }
         let la = locate(s.ga, s.a, q, true, polygonal_x)?.location
         let lb = locate(s.gb, s.b, q, true, polygonal_y)?.location
-        raise(mut p, true, la, lb, 0)?
+        raise(mut p, true, la, lb, 0)
     }
 }
 
@@ -446,7 +445,7 @@ fails { NonFinite, RelateError } {
     if at.segments is .None || !is_union(me) || (has_boundary_in(p, is_a, true) && has_boundary_in(p, is_a, false)) { return }
     if locate_node(g, me, at, own)?.location != .Boundary { return }
     let l: Location = if other.polygonal_count > 0 { locate_crossing(o, other, at, .None)? } else { .Exterior }
-    if l != .Boundary { raise_boundary_in(mut p, is_a, l)? }
+    if l != .Boundary { raise_boundary_in(mut p, is_a, l) }
 }
 
 /// The cells from the edges around one node.
@@ -468,7 +467,7 @@ fails { NonFinite, RelateError } {
     let t = star_of(sections)?
     let pa = locate_node(ga, a, q, own[0])?
     let pb = locate_node(gb, b, q, own[1])?
-    raise(mut p, true, pa.location, pb.location, 0)?
+    raise(mut p, true, pa.location, pb.location, 0)
     fill_star(mut t, 0, pa.dim == 2 && pa.location == .Interior)?
     fill_star(mut t, 1, pb.dim == 2 && pb.location == .Interior)?
     let are_areas = a.dim == 2 && b.dim == 2
@@ -484,7 +483,7 @@ fails { NonFinite, RelateError } {
 priv fn raise_edge(mut p: Progress, d: Direction, at: u64, dim: i64) fails { RelateError } {
     let .Some(la) = d.locations[at] else { fail .Degenerate }
     let .Some(lb) = d.locations[at + 3] else { fail .Degenerate }
-    raise(mut p, true, la, lb, dim)?
+    raise(mut p, true, la, lb, dim)
 }
 
 /// Whether the edges of one geometry can meet each other. A polygon without holes is taken as valid, as in GEOS.
@@ -842,16 +841,16 @@ priv fn answer_from_point(p: Progress, l: Location) -> bool {
 
 priv fn finish(mut p: Progress, ga: Geom, a: Side, gb: Geom, b: Side) -> bool
 fails { NonFinite, RelateError } {
-    raise_dimensions(mut p, a, b)?
+    raise_dimensions(mut p, a, b)
     if a.real_dim == 0 && b.real_dim == 0 {
-        points_on_points(mut p, a.points, b.points, a.is_finite)?
+        points_on_points(mut p, a.points, b.points, a.is_finite)
     } else {
         vertices_on_other(mut p, false, gb, b, ga, a)?
         if p.known is .None { vertices_on_other(mut p, true, ga, a, gb, b)? }
         let have_edges = (a.has_lines || a.has_areas) && (b.has_lines || b.has_areas)
         if p.known is .None && have_edges { edges_on_edges(mut p, ga, a, gb, b)? }
     }
-    if p.known is .Some(known) { known } else { answer(p)? }
+    if p.known is .Some(known) { known } else { answer(p) }
 }
 
 /// Answers `p`, and leaves the matrix in it.

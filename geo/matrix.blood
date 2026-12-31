@@ -5,12 +5,12 @@
 /// updates can't change the answer, and the engine stops.
 namespace geo
 
-/// Why two geometries have no answer. GEOS 3.15.1 has none either: it throws, or it crashes.
+/// Why a relation query has no answer.
 @derive(Copy, Eq, Show)
 pub enum RelateError {
     /// The answer needs a point with a NaN or an infinity.
     NonFinite,
-    /// The pattern doesn't have 9 symbols from `TF*012`.
+    /// The pattern has the wrong length or an unknown symbol.
     BadPattern,
     /// An edge without a direction, or a node without edges.
     Degenerate,
@@ -67,7 +67,6 @@ priv struct Progress {
     priv dim_b: i64,
     priv cells: [i64; 9],
     priv pattern: [i64; 9],
-    priv has_nine_symbols: bool,
     priv has_lower_case: bool,
 }
 
@@ -80,16 +79,15 @@ priv fn progress(op: Predicate) -> Progress {
         dim_b: -1,
         cells: [f, f, f, f, f, f, f, f, 2],
         pattern: [f, f, f, f, f, f, f, f, f],
-        has_nine_symbols: false,
         has_lower_case: false,
     }
 }
 
-/// As in GEOS, an unknown symbol is an error at once, but a wrong length only when the pattern is used.
+/// Check the whole pattern before an envelope or dimension shortcut can answer.
 priv fn progress_to_pattern(pattern: str) -> Progress fails { RelateError } {
+    if pattern.len() != 9 { fail .BadPattern }
     let p = progress(.Pattern)
-    p.has_nine_symbols = pattern.len() == 9
-    for i in 0..std.num.min(pattern.len(), 9) {
+    for i in 0..9 {
         let c = pattern.byte(i)
         if c == 'f' || c == 't' { p.has_lower_case = true }
         p.pattern[i] = match c {
@@ -161,8 +159,7 @@ priv fn is_decided(p: Progress) -> bool {
     }
 }
 
-priv fn fits_pattern(p: Progress) -> bool fails { RelateError } {
-    if !p.has_nine_symbols { fail .BadPattern }
+priv fn fits_pattern(p: Progress) -> bool {
     // Lower-case symbols pass the parser and then match nothing, as in GEOS.
     if p.has_lower_case { return false }
     for i in 0..9 {
@@ -175,7 +172,7 @@ priv fn fits_pattern(p: Progress) -> bool fails { RelateError } {
 }
 
 /// The answer for the matrix as it is now.
-priv fn answer(p: Progress) -> bool fails { RelateError } {
+priv fn answer(p: Progress) -> bool {
     let da = p.dim_a
     let db = p.dim_b
     let has_ii = p.cells[II] >= 0
@@ -201,14 +198,14 @@ priv fn answer(p: Progress) -> bool fails { RelateError } {
         .CoveredBy => do_meet && is_a_inside,
         .Covers => do_meet && is_b_inside,
         .Overlaps => da == db && da >= 0 && (if da == 1 { p.cells[II] == 1 } else { has_ii }) && has_ie && has_ei,
-        .Pattern => fits_pattern(p)?,
+        .Pattern => fits_pattern(p),
         .Intersects => false,
         .Disjoint | .Relate => true,
     }
 }
 
 /// Raises one cell. `is_a_first` is false if `l1` is a location in B.
-priv fn raise(mut p: Progress, is_a_first: bool, l1: Location, l2: Location, dim: i64) fails { RelateError } {
+priv fn raise(mut p: Progress, is_a_first: bool, l1: Location, l2: Location, dim: i64) {
     if !needs_self_noding(p) {
         if l1 != .Exterior && l2 != .Exterior && p.known is .None { p.known = .Some(p.op == .Intersects) }
         return
@@ -216,5 +213,5 @@ priv fn raise(mut p: Progress, is_a_first: bool, l1: Location, l2: Location, dim
     let c = if is_a_first { 3 * index_of(l1) + index_of(l2) } else { 3 * index_of(l2) + index_of(l1) }
     if dim <= p.cells[c] { return }
     p.cells[c] = dim
-    if p.known is .None && is_decided(p) { p.known = .Some(answer(p)?) }
+    if p.known is .None && is_decided(p) { p.known = .Some(answer(p)) }
 }
