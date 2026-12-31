@@ -20,6 +20,7 @@ extern service Geos {
     fn destroy(ctx: Context, g: Geom) = "GEOSGeom_destroy_r"
     fn area(ctx: Context, g: Geom, mut out: f64) -> i32 = "GEOSArea_r"
     fn length(ctx: Context, g: Geom, mut out: f64) -> i32 = "GEOSLength_r"
+    fn count(ctx: Context, g: Geom) -> i32 = "GEOSGetNumCoordinates_r"
     fn hull(ctx: Context, g: Geom) -> Option<Geom> = "GEOSConvexHull_r"
     fn equals(ctx: Context, a: Geom, b: Geom) -> i8 = "GEOSEquals_r"
     fn centroid(ctx: Context, g: Geom) -> Option<Geom> = "GEOSGetCentroid_r"

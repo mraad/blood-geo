@@ -88,7 +88,12 @@ examples/run.sh                 # builds the examples and checks their output
 ~/.local/blood/blood test geo   # the unit tests
 ```
 
-Version **0.5.4** adds [planar measurements](docs/guide.md#planar-measurements). Use `length()` for linework and
+Version **0.5.5** adds [convex hulls](docs/guide.md#convex-hull), indexed distance,
+[`dwithin` and `nearest_points`](docs/guide.md#proximity). The CSV example keeps existing result permissions.
+Run `bench/measures.sh 7` to compare the geometry methods with GEOS on the same inputs.
+[Measurement results](results/measures.md) include both macOS and Linux ARM64.
+
+Version **0.5.4** added [planar measurements](docs/guide.md#planar-measurements). Use `length()` for linework and
 `perimeter()` to include polygon shells and holes. Run `blood test smoke` to compare measurements with GEOS.
 
 Version **0.5.3** added [WKB budgets](docs/guide.md#bound-a-wkb-record), [validation diagnostics](docs/guide.md#find-a-validation-problem)

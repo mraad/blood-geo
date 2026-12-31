@@ -2,7 +2,7 @@
 
 How to use `geo`, and how it works. All code here is also in [`examples/`](../examples), which `examples/run.sh` builds and checks.
 
-**Contents:** [Start](#start) · [Make a geometry](#make-a-geometry) · [Planar measurements](#planar-measurements) · [Ask a question](#ask-a-question) · [Read the matrix](#read-the-matrix) · [Prepare](#prepare) · [Join](#join) · [Threads](#threads) · [Check and repair](#check-and-repair) · [Errors](#errors) · [How it works](#how-it-works) · [Limits](#limits)
+**Contents:** [Start](#start) · [Make a geometry](#make-a-geometry) · [Convex hull](#convex-hull) · [Proximity](#proximity) · [Planar measurements](#planar-measurements) · [Ask a question](#ask-a-question) · [Read the matrix](#read-the-matrix) · [Prepare](#prepare) · [Join](#join) · [Threads](#threads) · [Check and repair](#check-and-repair) · [Errors](#errors) · [How it works](#how-it-works) · [Limits](#limits)
 
 ## Start
 
