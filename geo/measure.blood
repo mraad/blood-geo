@@ -66,7 +66,7 @@ priv fn polygon_moments(g: Geom, unit: u64, center: bool) -> Ratio {
 
 // TwoSum passes every rounding residual to the next slot. A full expansion means retry with integers.
 @derive(Copy)
-priv struct Expansion { priv hi: f64, priv mid: f64, priv lo: f64 }
+priv struct Expansion { priv hi: f64, priv mid: f64, priv lo: f64, priv tail: f64 }
 
 @inline
 priv fn two_sum(mut a: f64, b: f64) -> f64 {
@@ -82,31 +82,61 @@ priv fn accumulate(mut s: Expansion, term: f64) -> bool {
     let e = two_sum(mut s.hi, term)
     if e == 0.0 { return true }
     let f = two_sum(mut s.mid, e)
-    f == 0.0 || two_sum(mut s.lo, f) == 0.0
+    if f == 0.0 { return true }
+    let last = two_sum(mut s.lo, f)
+    last == 0.0 || two_sum(mut s.tail, last) == 0.0
 }
 
 @inline
-priv fn add_product(mut s: Expansion, x: f64, y: f64) -> bool {
-    let p = dd_mul(dd(x), dd(y))
+priv fn add_product(mut s: Expansion, p: Dd) -> bool {
     accumulate(mut s, p.hi) && (p.lo == 0.0 || accumulate(mut s, p.lo))
 }
 
-priv fn expanded_area(g: Geom) -> Option<f64> fails { RelateError } {
+priv struct Sums { priv x: Expansion, priv y: Expansion, priv w: Expansion }
+
+@inline
+priv fn moment(mut s: Expansion, factor: f64, cross: Dd) -> bool {
+    add_product(mut s, dd_mul(dd(factor), dd(cross.hi))) &&
+        (cross.lo == 0.0 || add_product(mut s, dd_mul(dd(factor), dd(cross.lo))))
+}
+
+priv fn expanded(g: Geom, center: bool) -> Option<Sums> {
     if !g.is_moderate || g.elems.len() != 1 || g.elems[0].kind != .Polygon || g.rings.len() != 1 { return .None }
-    let s = Expansion { hi: 0.0, mid: 0.0, lo: 0.0 }
+    let zero = Expansion { hi: 0.0, mid: 0.0, lo: 0.0, tail: 0.0 }
+    let s = Sums { x: zero, y: zero, w: zero }
     for i in 1..g.xs.len() {
-        if !add_product(mut s, g.xs[i - 1], g.ys[i]) || !add_product(mut s, -g.ys[i - 1], g.xs[i]) { return .None }
+        let x = g.xs[i - 1]
+        let y = g.ys[i - 1]
+        let u = g.xs[i]
+        let v = g.ys[i]
+        let left = dd_mul(dd(x), dd(v))
+        let right = dd_mul(dd(-y), dd(u))
+        if !add_product(mut s.w, left) || !add_product(mut s.w, right) { return .None }
+        if center {
+            // Multiply each endpoint separately so rounding x + u cannot move the centroid.
+            for term in [left, right] {
+                if !moment(mut s.x, x, term) || !moment(mut s.x, u, term) ||
+                    !moment(mut s.y, y, term) || !moment(mut s.y, v, term) { return .None }
+            }
+        }
     }
-    if s.mid == 0.0 && s.lo == 0.0 { return .Some(s.hi.abs() * 0.5) }
-    let unit = std.num.min(unit_of(s.hi), std.num.min(unit_of(s.mid), unit_of(s.lo)))
-    let w = big(s.hi, unit).add(big(s.mid, unit)).add(big(s.lo, unit))
-    .Some(coordinate(w.abs(), std.bigint.BigInt.one(), unit.to_i64() - 1076)?)
+    .Some(s)
+}
+
+// Moderate coordinates are multiples of 2^-219. Even the low bit of a triple product
+// has room for the 52 trailing significand bits read by big on a 2^-256 grid per factor.
+priv fn integer_sum(s: Expansion, degree: u64) -> std.bigint.BigInt {
+    let unit = 1075 - degree * 256
+    big(s.hi, unit).add(big(s.mid, unit)).add(big(s.lo, unit)).add(big(s.tail, unit))
 }
 
 /// Sum of polygon areas in square coordinate units.
 pub fn Geom.area(g: Geom) -> f64 fails { RelateError } {
     if !g.is_finite { fail .NonFinite }
-    if expanded_area(g)? is .Some(a) { return a }
+    if expanded(g, false) is .Some(s) {
+        if s.w.mid == 0.0 && s.w.lo == 0.0 && s.w.tail == 0.0 { return s.w.hi.abs() * 0.5 }
+        return coordinate(integer_sum(s.w, 2).abs(), std.bigint.BigInt.one(), -513)?
+    }
     let unit = measure_unit(g)
     coordinate(polygon_moments(g, unit, false).w, std.bigint.BigInt.one(), 2 * (unit.to_i64() - 1075) - 1)?
 }
@@ -167,9 +197,19 @@ pub fn Geom.centroid(g: Geom) -> Option<Point> fails { RelateError } {
     if !g.is_finite { fail .NonFinite }
     if g.xs.is_empty() { return .None }
     if g.xs.len() == 1 { return .Some(point_at(g, 0)) }
+    let fast = expanded(g, true)
+    if fast is .Some(s) {
+        let w = integer_sum(s.w, 2)
+        if !w.is_zero() {
+            let area = Ratio { x: integer_sum(s.x, 3), y: integer_sum(s.y, 3), w }
+            return .Some(center_of(area, 3, 1075 - 256)?)
+        }
+    }
     let unit = measure_unit(g)
-    let area = polygon_moments(g, unit, true)
-    if !area.w.is_zero() { return .Some(center_of(area, 3, unit)?) }
+    if fast is .None {
+        let area = polygon_moments(g, unit, true)
+        if !area.w.is_zero() { return .Some(center_of(area, 3, unit)?) }
+    }
     // The shortest nonzero segment spans at least one coordinate unit. Keep its 52 fraction bits.
     let weight_unit = std.num.max(unit, 53) - 52
     let lines = moments()
