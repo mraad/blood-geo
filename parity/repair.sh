@@ -41,9 +41,28 @@ shell = [(500000.1, 4649776.55), (500001.20999999996, 4649776.22), (500000.47, 4
 hole = [(500000.1, 4649776.33), (500000.47, 4649776.4399999995), (float('nan'), 4649776.55), (500001.20999999996, 4649776.4399999995), (500000.47, 4649776.55), (500000.1, 4649776.66), (500000.1, 4649776.33)]
 square = [(0, 0), (2, 0), (2, 2), (0, 2), (0, 0)]
 open(sys.argv[1] + '/nan.cases', 'wb').write(word(0, 3, 2) + ring(shell) + ring(hole) + word(3, 1) + ring(square))
+# Seed 53101. Only the thin shell encloses area. The flat shell doubles back on itself.
+thin = [(0.3333333333333333, 0.6666666666666666), (1.333333333333334, 2.3333333333333335),
+        (0, 0.6666666666666666), (1.3333333333333324, 2.3333333333333317), (0.3333333333333333, 0.6666666666666666)]
+flat = [(0, 2), (1, 2), (2, 2), (0, 2)]
+hole = [(2, 0), (1, 0), (1, 0), (1.9999999999999996, 1.0000000000000002), (1, 0.3333333333333333), (2, 0)]
+poly = lambda shell: word(3, 2) + ring(shell) + ring(hole)
+open(sys.argv[1] + '/thin.cases', 'wb').write(word(0) + poly(thin) + poly(flat))
 P
 $T/ours repair < $T/nan.cases > $T/nan.repair
 $T/judge $T/nan.cases $T/nan.repair > $T/nan.out || { cut -c1-600 $T/nan.out; echo "FAILED: a hole with a NaN"; rc=1; }
+
+$T/ours repair < $T/thin.cases > $T/thin.repair
+$T/judge $T/thin.cases $T/thin.repair > $T/thin.out || { cat $T/thin.out; exit 1; }
+# Copy the first repair to the flat case. The judge must reject the extra area.
+python3 - $T <<'P'
+import struct, sys
+data = open(sys.argv[1] + '/thin.repair', 'rb').read()
+empty = struct.pack('<4Q', 0, 3, 1, 0)
+if not data.endswith(empty): sys.exit("FAILED: a retraced shell kept an area")
+open(sys.argv[1] + '/thin.wrong', 'wb').write(data[:-len(empty)] * 2)
+P
+{ $T/judge $T/thin.cases $T/thin.wrong || true; } | grep '^mismatch 0 B: another area' > /dev/null || { echo "FAILED: spurious outside hole"; exit 1; }
 
 cat ../zenc-geo/tests/parity/cases/*.txt target/relate/suite.txt | $ORACLE read > $T/suite.cases 2> /dev/null
 compare suite

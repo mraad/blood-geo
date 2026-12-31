@@ -40,12 +40,16 @@ goes around a point in the difference. These cases aren't mismatches, and the ou
 
 Left out: curves, and texts that GEOS can't read.
 
-### Unresolved repair difference
+### A thin shell with an outside hole
 
-With Blood 0.0.28 and GEOS 3.15.1, `parity/repair.sh 90000 53101` reports one area difference.
-In block `nonfinite.12000`, case 532 A has a nearly collapsed shell and a hole outside it.
-GEOS returns an empty polygon and `geo` returns a multipolygon. Version 0.5.2 and the 0.5.3 validation
-code produced identical repair bytes for all 3,000 pairs in this block. The cause is still open.
+In seed 53101, block `nonfinite.12000`, case 532 A, GEOS 3.15.1 returns an empty polygon.
+The shell is very thin, but its leftmost vertex is unique. Only the two adjacent edges reach that far left.
+They leave at different angles, so the shell winds around a small wedge. The separate hole therefore
+becomes an area under the structure rule. Both 0.5.2 and 0.5.3 keep it.
+
+The comparison program used the tolerance for measuring an area difference to decide whether the shell
+existed. It now also checks the turn at a unique leftmost vertex when GEOS drops the shell.
+`parity/repair.sh` pairs this input with a retraced shell and checks that keeping the hole in that case fails.
 
 After `parity/relate.sh` and `parity/repair.sh` have built their programs, replay just this block with
 
