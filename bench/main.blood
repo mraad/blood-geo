@@ -33,19 +33,18 @@ priv fn next_word(b: [u8], mut at: u64) -> u64 fails { BadInput } {
 priv fn next_f64(b: [u8], mut at: u64) -> f64 fails { BadInput } { std.f64.from_bits(next_word(b, mut at)?) }
 
 /// The next set: a count, and then the kind, the number of vertices, and x and y of each.
-priv fn next_set(b: [u8], mut at: u64) -> Vec<geo.Geom> fails { BadInput, geo.Error } {
+priv fn next_set(b: [u8], mut at: u64, kind: geo.Kind, expected: Option<u64>) -> Vec<geo.Geom> fails { BadInput, geo.Error } {
     let out: Vec<geo.Geom> = []
+    let code: u64 = if kind == .Point { 0 } else if kind == .Line { 1 } else { 3 }
     let n = next_word(b, mut at)?
+    if n == 0 || (expected is .Some(size) && n != size) { fail BadInput { at } }
     for _ in 0..n {
-        let kind: geo.Kind = match next_word(b, mut at)? {
-            0 => .Point,
-            1 => .Line,
-            _ => .Polygon,
-        }
+        if next_word(b, mut at)? != code { fail BadInput { at } }
         let to = geo.Builder.new()
         to.begin(kind)?
         to.ring()?
         let count = next_word(b, mut at)?
+        if count == 0 || count > (b.len() - at) / 16 { fail BadInput { at } }
         for _ in 0..count {
             let x = next_f64(b, mut at)?
             let y = next_f64(b, mut at)?
@@ -243,7 +242,35 @@ priv fn time_join(reps: u64) needs { std.sys.Stdio, std.sys.Env } fails { std.sy
     }?
 }
 
-pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.Overflow, geo.Error, geo.RelateError, BadInput } {
+priv fn run_file(b: [u8], reps: u64, count: Option<u64>)
+needs { std.sys.Stdio, std.sys.Env, std.tasks.Tasks }
+fails { std.sys.IoError, geo.Error, geo.RelateError, BadInput } {
+    let at: u64 = 0
+    let a = next_set(b, mut at, .Polygon, .None)?
+    let other = next_set(b, mut at, .Polygon, .Some(a.len()))?
+    if count is .Some(pairs_count) {
+        run_threads(a, other, pairs_count, reps)?
+        return
+    }
+    if a.len() < MANY { fail BadInput { at } }
+    let lines = next_set(b, mut at, .Line, .Some(a.len()))?
+    let points = next_set(b, mut at, .Point, .Some(MANY * SMALL))?
+    let small = next_set(b, mut at, .Polygon, .Some(MANY * SMALL))?
+    let v = lines[0].xs().len()
+    let n = a.len()
+    for op in [Op.Intersects, .Contains, .Touches, .Relate] {
+        time("polygon-polygon", op, v, n, reps) { pairs(op, a, other)? }?
+    }
+    for op in [Op.Intersects, .Crosses, .Relate] { time("line-polygon", op, v, n, reps) { pairs(op, lines, a)? }? }
+    time("polygon-points", .Contains, v, MANY * SMALL, reps) { many(.Contains, a, points)? }?
+    time("polygon-points prepared", .Contains, v, MANY * SMALL, reps) { many_prepared(.Contains, a, points)? }?
+    time("polygon-small", .Intersects, v, MANY * SMALL, reps) { many(.Intersects, a, small)? }?
+    for op in [Op.Intersects, .Contains, .Relate] {
+        time("polygon-small prepared", op, v, MANY * SMALL, reps) { many_prepared(op, a, small)? }?
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.Overflow, geo.Error, geo.RelateError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
         let reps = if args.len() == 2 || args.len() == 3 { std.num.parse_u64(args[1])? } else { 0u64 }
@@ -256,28 +283,16 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.Overflow, geo.Er
             return 0
         }
         let b = std.sys.Fs.read(args[0])?
-        let at: u64 = 0
-        let a = next_set(b, mut at)?
-        let other = next_set(b, mut at)?
-        if args.len() == 3 {
-            run_threads(a, other, std.num.parse_u64(args[2])?, reps)?
-            return 0
+        let count: Option<u64> = if args.len() == 3 { .Some(std.num.parse_u64(args[2])?) } else { .None }
+        try {
+            run_file(b.view_of(), reps, count)?
+            0
+        } catch {
+            BadInput { at } => {
+                std.sys.Stdio.eprintln("bench: ${args[0]}: invalid dataset at byte $at")
+                1
+            }
+            _ => ?,
         }
-        let lines = next_set(b, mut at)?
-        let points = next_set(b, mut at)?
-        let small = next_set(b, mut at)?
-        let v = lines[0].xs().len()
-        let n = a.len()
-        for op in [Op.Intersects, .Contains, .Touches, .Relate] {
-            time("polygon-polygon", op, v, n, reps) { pairs(op, a, other)? }?
-        }
-        for op in [Op.Intersects, .Crosses, .Relate] { time("line-polygon", op, v, n, reps) { pairs(op, lines, a)? }? }
-        time("polygon-points", .Contains, v, MANY * SMALL, reps) { many(.Contains, a, points)? }?
-        time("polygon-points prepared", .Contains, v, MANY * SMALL, reps) { many_prepared(.Contains, a, points)? }?
-        time("polygon-small", .Intersects, v, MANY * SMALL, reps) { many(.Intersects, a, small)? }?
-        for op in [Op.Intersects, .Contains, .Relate] {
-            time("polygon-small prepared", op, v, MANY * SMALL, reps) { many_prepared(op, a, small)? }?
-        }
-        0
     }
 }

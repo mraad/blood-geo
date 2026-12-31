@@ -1,0 +1,95 @@
+namespace geo
+
+test "a hole subtracts area and shifts the centroid even with the shell's winding" {
+    let g = shape(.Polygon, [box_ring(0.0, 0.0, 10.0, 10.0), box_ring(1.0, 1.0, 3.0, 3.0)])?
+    assert g.area()? == 96.0 && g.length()? == 0.0 && g.perimeter()? == 48.0
+    let .Some(c) = g.centroid()? else { assert false; return }
+    assert c.x == 5.125 && c.y == 5.125
+    let p = shape(.Point, [[2.0, 2.0]])?
+    assert g.distance(p)? == .Some(1.0) && p.distance(g)? == .Some(1.0)
+    assert g.distance(shape(.Point, [[4.0, 4.0]])?)? == .Some(0.0)
+}
+
+test "a mixed collection counts each part once and weights the centroid by area" {
+    let b = Builder.new()
+    b.begin(.Collection)?
+    add(mut b, .Point, [[99.0, 0.0]])?
+    add(mut b, .Line, [[0.0, 0.0, 3.0, 4.0]])?
+    b.begin(.MultiPolygon)?
+    add(mut b, .Polygon, [box_ring(0.0, 0.0, 2.0, 2.0)])?
+    add(mut b, .Polygon, [[4.0, 0.0, 4.0, 2.0, 8.0, 2.0, 8.0, 0.0, 4.0, 0.0]])?
+    add(mut b, .Polygon, [])?
+    b.end()?
+    b.end()?
+    let g = Builder.finish(move b)?
+    assert g.area()? == 12.0 && g.length()? == 5.0 && g.perimeter()? == 25.0
+    let .Some(c) = g.centroid()? else { assert false; return }
+    assert c.x == 13.0 / 3.0 && c.y == 1.0
+}
+
+test "line centroids weight segments by length and ignore repeated vertices" {
+    let b = Builder.new()
+    b.begin(.MultiLine)?
+    add(mut b, .Line, [[0.0, 0.0, 2.0, 0.0, 2.0, 0.0]])?
+    add(mut b, .Line, [[2.0, 0.0, 2.0, 6.0]])?
+    b.end()?
+    let g = Builder.finish(move b)?
+    let .Some(c) = g.centroid()? else { assert false; return }
+    assert g.length()? == 8.0 && c.x == 1.75 && c.y == 2.25
+    let ring = shape(.LinearRing, [box_ring(0.0, 0.0, 2.0, 3.0)])?
+    assert ring.length()? == 10.0 && ring.perimeter()? == 10.0 && ring.area()? == 0.0
+    let flat = shape(.Line, [[7.0, 4.0, 7.0, 4.0]])?
+    let .Some(q) = flat.centroid()? else { assert false; return }
+    assert q.x == 7.0 && q.y == 4.0
+}
+
+test "empty members have no weight and nonfinite coordinates are errors" {
+    let b = Builder.new()
+    b.begin(.MultiPoint)?
+    add(mut b, .Point, [])?
+    add(mut b, .Point, [[1.0, 2.0]])?
+    add(mut b, .Point, [[3.0, 6.0]])?
+    b.end()?
+    let g = Builder.finish(move b)?
+    let .Some(c) = g.centroid()? else { assert false; return }
+    assert c.x == 2.0 && c.y == 4.0
+    for kind in [Kind.Point, .Line, .LinearRing, .Polygon, .MultiPoint, .MultiLine, .MultiPolygon, .Collection] {
+        let empty = shape(kind, [])?
+        assert empty.area()? == 0.0 && empty.length()? == 0.0 && empty.perimeter()? == 0.0
+        assert empty.centroid()? is .None && g.distance(empty)? is .None && empty.distance(g)? is .None
+    }
+    let bad = shape(.Point, [[std.f64.INFINITY, 1.0]])?
+    assert (try bad.area()) is .Err(.NonFinite)
+    assert (try bad.centroid()) is .Err(.NonFinite)
+    assert (try bad.length()) is .Err(.NonFinite)
+    assert (try bad.perimeter()) is .Err(.NonFinite)
+    assert (try g.distance(bad)) is .Err(.NonFinite)
+}
+
+test "distance checks both directions, projections, endpoints and crossings" {
+    let line = shape(.Line, [[0.0, 0.0, 10.0, 0.0]])?
+    let near = shape(.Line, [[5.0, 1.0, 5.0, 8.0]])?
+    assert line.distance(near)? == .Some(1.0) && near.distance(line)? == .Some(1.0)
+    assert line.distance(shape(.Line, [[5.0, -1.0, 5.0, 1.0]])?)? == .Some(0.0)
+    assert line.distance(shape(.Point, [[13.0, 4.0]])?)? == .Some(5.0)
+    let long = shape(.Line, [[-1e200, 0.0, 1e200, 0.0]])?
+    assert long.distance(shape(.Point, [[0.0, 1e-200]])?)? == .Some(1e-200)
+    let diagonal = shape(.Line, [[0.0, 0.0, 1e16, 1e16]])?
+    let .Some(d) = diagonal.distance(shape(.Point, [[5e15, 5000000000000001.0]])?)? else { assert false; return }
+    assert (d - 0.5f64.sqrt()).abs() < 1e-15
+}
+
+test "small translated areas and centroids survive extreme scales" {
+    let g = shape(.Polygon, [box_ring(1e15, 1e15, 1e15 + 2.0, 1e15 + 4.0)])?
+    let .Some(c) = g.centroid()? else { assert false; return }
+    assert g.area()? == 8.0 && c.x == 1e15 + 1.0 && c.y == 1e15 + 2.0
+    for s in [1e200f64, 1e-200] {
+        let box = shape(.Polygon, [box_ring(0.0, 0.0, s, s)])?
+        let .Some(q) = box.centroid()? else { assert false; return }
+        assert (q.x / s - 0.5).abs() < 1e-15 && q.x == q.y
+        assert box.perimeter()? == 4.0 * s
+    }
+    let huge = shape(.Line, [[-1e308, 0.0, 1e308, 2.0]])?
+    let .Some(mid) = huge.centroid()? else { assert false; return }
+    assert mid.x == 0.0 && mid.y == 1.0
+}

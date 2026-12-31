@@ -1,0 +1,59 @@
+namespace smoke
+
+priv fn compare_measures(ctx: Context, g: geo.Geom, other: geo.Geom)
+needs { Geos } fails { geo.Error, geo.RelateError, GeosFailed } {
+    let .Some(a) = Geos.from_wkb(ctx, g.to_wkb()?.view_of()) else { fail GeosFailed { call: 1 } }
+    defer Geos.destroy(ctx, a)
+    let .Some(b) = Geos.from_wkb(ctx, other.to_wkb()?.view_of()) else { fail GeosFailed { call: 1 } }
+    defer Geos.destroy(ctx, b)
+    let .Some(center) = Geos.centroid(ctx, a) else { fail GeosFailed { call: 4 } }
+    defer Geos.destroy(ctx, center)
+    let x = 0.0
+    let y = 0.0
+    let length = 0.0
+    let distance = 0.0
+    assert Geos.get_x(ctx, center, mut x) == 1 && Geos.get_y(ctx, center, mut y) == 1
+    assert Geos.length(ctx, a, mut length) == 1 && Geos.distance(ctx, a, b, mut distance) == 1
+    let .Some(c) = g.centroid()? else { assert false; return }
+    let .Some(d) = g.distance(other)? else { assert false; return }
+    assert (c.x - x).abs() < 1e-10 && (c.y - y).abs() < 1e-10
+    assert (d - distance).abs() < 1e-10
+    assert (g.area()? - geos_area(ctx, a)?).abs() < 1e-10
+    assert (g.perimeter()? - length).abs() < 1e-10
+    if g.elems()[0].kind == .Line { assert (g.length()? - length).abs() < 1e-10 }
+}
+
+test "planar measurements agree with GEOS on polygons with holes, lines and points" {
+    provide { Geos } {
+        let .Some(ctx) = Geos.init() else { fail GeosFailed { call: 0 } }
+        defer Geos.finish(ctx)
+        for i in 1..33u64 {
+            let t = i.to_f64()
+            let p = geo.Builder.new()
+            p.begin(.Polygon)?
+            p.ring()?
+            for (x, y) in [(0.0f64, 0.0f64), (10.0 + t, 0.0), (10.0, 8.0), (0.0, 8.0), (0.0, 0.0)] { p.vertex(x, y)? }
+            p.ring()?
+            for (x, y) in [(1.0f64, 1.0f64), (3.0, 1.0), (2.0, 5.0), (1.0, 1.0)] { p.vertex(x, y)? }
+            p.end()?
+            let poly = geo.Builder.finish(move p)?
+            let l = geo.Builder.new()
+            l.begin(.Line)?
+            l.ring()?
+            l.vertex(-1.0, t)?
+            l.vertex(7.0, t / 2.0)?
+            l.vertex(20.0, t)?
+            l.end()?
+            let line = geo.Builder.finish(move l)?
+            let q = geo.Builder.new()
+            q.begin(.Point)?
+            q.ring()?
+            q.vertex(2.0, t / 2.0)?
+            q.end()?
+            let point = geo.Builder.finish(move q)?
+            compare_measures(ctx, poly, line)?
+            compare_measures(ctx, line, point)?
+            compare_measures(ctx, point, poly)?
+        }
+    }
+}

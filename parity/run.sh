@@ -19,6 +19,11 @@ check() { $T/ours < "$1.wkb" > "$1.ours" && $T/wkb compare "$1.ours" < "$1.wkb" 
 rc=0
 check $T/suite || rc=1
 cat $T/suite.report
+cat $ZENC/tests/parity/cases/*.txt $T/suite.txt | $T/wkb suite be > $T/big.wkb
+check $T/big || rc=1
+cat $T/big.report
+# Rejection of an unsupported type is allowed. Both orders must decode the same records.
+cmp $T/suite.ours $T/big.ours
 # The comparison itself: one changed bit has to be found.
 if $T/wkb compare $T/suite.ours planted < $T/suite.wkb > $T/planted.report; then echo "FAILED: a planted error was not found"; rc=1; fi
 

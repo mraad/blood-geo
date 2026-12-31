@@ -11,6 +11,8 @@ test "a geometry fits in limits, but not with an infinity" {
     assert !shape(.Point, [[181.0, 0.0]])?.fits(degrees)
     assert !shape(.Line, [[0.0, 0.0, std.f64.NAN, 1.0]])?.fits(degrees)
     assert shape(.Polygon, [])?.fits(degrees)
+    let outside = shape(.Polygon, [park(), box_ring(200.0, 0.0, 201.0, 1.0)])?
+    assert !outside.fits(degrees) && !outside.repair()?.fits(degrees)
 }
 
 test "the rules of a valid polygon" {
@@ -78,6 +80,13 @@ test "a bow tie at the deepest level is repaired" {
     for _ in 0..MAX_DEPTH - 1 { b.end()? }
     let g = Builder.finish(move b)?.repair()?
     assert g.is_valid()? && g.elems.len() == MAX_DEPTH + 2
+    let limits = WkbLimits { max_bytes: 4096, max_vertices: 16, max_elements: 70, max_rings: 2, max_depth: MAX_DEPTH }
+    for order in [ByteOrder.LittleEndian, .BigEndian] {
+        let bytes = g.to_wkb_ordered(order)?
+        let back = Geom.from_wkb(bytes.view_of())?
+        assert back.elems().len() == g.elems().len() && back.equals(g)?
+        assert (try Geom.from_wkb_limited(bytes.view_of(), limits)).err() == .Some(.LimitExceeded)
+    }
 }
 
 test "of many parts, only the wrong one changes" {
@@ -105,4 +114,36 @@ test "of many parts, only the wrong one changes" {
 test "extreme numbers are refused" {
     let g = shape(.Polygon, [[0.0, 0.0, 1e155, 1e155, 1e155, 0.0, 0.0, 1e155, 0.0, 0.0]])?
     assert (try g.repair()) is .Err(.OutOfRange)
+}
+
+test "validation identifies the broken rule and its place in the flat arrays" {
+    assert shape(.Collection, [])?.validation_issue()? == .None
+    assert shape(.Line, [[1.0, 1.0, std.f64.INFINITY, 0.0]])?.validation_issue()? == .Some(.NonFiniteCoordinate { vertex: 1 })
+    assert shape(.Line, [[1.0, 1.0, 1.0, 1.0]])?.validation_issue()? == .Some(.TooFewPoints { ring: 0 })
+    assert shape(.Polygon, [bow_tie()])?.validation_issue()? == .Some(.SelfIntersection { ring: 0 })
+    let outside = shape(.Polygon, [park(), box_ring(10.0, 0.0, 11.0, 1.0)])?
+    assert outside.validation_issue()? == .Some(.HoleOutsideShell { ring: 1 })
+    let holes = shape(.Polygon, [park(), box_ring(1.0, 1.0, 8.0, 8.0), box_ring(3.0, 3.0, 6.0, 6.0)])?
+    assert holes.validation_issue()? == .Some(.NestedHoles { inner: 2, outer: 1 })
+    let split = shape(.Polygon, [park(), [0.0, 4.0, 4.0, 2.0, 9.0, 4.0, 4.0, 6.0, 0.0, 4.0]])?
+    assert split.validation_issue()? == .Some(.DisconnectedInterior { element: 0 })
+    let polys = Builder.new()
+    polys.begin(.MultiPolygon)?
+    add(mut polys, .Polygon, [park()])?
+    add(mut polys, .Polygon, [box_ring(1.0, 1.0, 2.0, 2.0)])?
+    polys.end()?
+    let nested = Builder.finish(move polys)?
+    assert nested.validation_issue()? == .Some(.NestedShells { inner: 2, outer: 1 })
+    let crossed = shape(.Polygon, [park(), box_ring(8.0, 2.0, 10.0, 4.0)])?
+    let .Some(.RingIntersection { first, second }) = crossed.validation_issue()? else { assert false; return }
+    assert (first == 0 && second == 1) || (first == 1 && second == 0)
+}
+
+test "repair distinguishes nonfinite coordinates from extreme finite coordinates" {
+    let invalid = shape(.Line, [[0.0, 1e60, 0.0, 1e60]])?
+    assert (try invalid.repair()).err() == .Some(.OutOfRange)
+    let valid = shape(.Point, [[1e60, 1.0]])?
+    assert valid.repair()?.xs()[0] == 1e60
+    let bad = shape(.Point, [[std.f64.INFINITY, 1.0]])?
+    assert bad.repair()?.elems()[0].is_empty
 }

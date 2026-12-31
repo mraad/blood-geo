@@ -78,6 +78,12 @@ test "a point next to an empty line has an answer, and a bad pattern is an error
     assert empty.relate(mixed)? == "FFFFFF0F2"
     assert (try square.relates_as(square, "T*F**F**X")) is .Err(geo.RelateError.BadPattern)
     assert (try square.relates_as(square, "T*F")) is .Err(geo.RelateError.BadPattern)
+    let away = shape(.Point, [[5.0, 5.0]])?
+    let prepared = square.clone().prepare()
+    for pattern in ["", "T", "T*F", "T*********"] {
+        assert (try square.relates_as(away, pattern)) is .Err(geo.RelateError.BadPattern)
+        assert (try prepared.relates_as(away, pattern)) is .Err(geo.RelateError.BadPattern)
+    }
     assert (try square.relate(far)) is .Err(geo.RelateError.NonFinite)
 }
 
@@ -483,6 +489,21 @@ test "many holes in one point are valid, and each is in the list once" {
         for r in fan(200, 0.0, size) { rings.push(r.clone()) }
         let g = shape(.Polygon, rings)?
         let touches = Touches { list: [], seen: Set.new<(u64, u64, u64)>() }
-        assert are_rings_apart(mut touches, g, 0)? && touches.list.len() == 200 && g.is_valid()?
+        assert ring_issue(mut touches, g, 0)? == .None && touches.list.len() == 200 && g.is_valid()?
+    }
+}
+
+test "parallel join keeps global indexes across batches and split candidates" {
+    let a = [shape(.Point, [[0.0, 0.0]])? for _ in 0..JOIN_BATCH]
+    a.push(shape(.Polygon, [box_ring(1.0, 1.0, 3.0, 3.0)])?)
+    a.push(shape(.Point, [[0.0, 0.0]])?)
+    let b = [shape(.Point, [[2.0, 2.0]])? for _ in 0..JOIN_PART + 1]
+    b.push(shape(.Point, [[0.0, 0.0]])?)
+    provide { std.tasks.PoolTasks } {
+        let pairs = par_join(a, b, .Intersects)?
+        assert pairs.len() == JOIN_BATCH + JOIN_PART + 2
+        for i in 0..JOIN_BATCH { assert pairs[i] == (i, JOIN_PART + 1) }
+        for j in 0..JOIN_PART + 1 { assert pairs[JOIN_BATCH + j] == (JOIN_BATCH, j) }
+        assert pairs[pairs.len() - 1] == (JOIN_BATCH + 1, JOIN_PART + 1)
     }
 }

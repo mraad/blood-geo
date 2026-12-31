@@ -27,7 +27,6 @@ priv struct Section {
 priv struct Crossing { priv from: Point, priv to: Point, priv error: Point }
 
 /// An edge direction at the node, from `from` to `to`. `locations` has left, on and right for A, then for B.
-@derive(Copy)
 priv struct Direction {
     priv from: Point,
     priv to: Point,

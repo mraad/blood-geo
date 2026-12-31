@@ -1,7 +1,7 @@
 # blood-geo
 
 2D geometry in [Blood](https://github.com/anomalyco/blood), a new programming language: do two shapes touch, cross or contain each other?
-The judge is exact arithmetic: for valid shapes `blood-geo` gives the exact answer, also where [GEOS](https://libgeos.org) 3.15.1 rounds and is wrong. Its library doesn't call GEOS.
+The judge is exact arithmetic: for valid shapes `blood-geo` gives exact predicate answers, also where [GEOS](https://libgeos.org) 3.15.1 rounds and is wrong. Its library doesn't call GEOS.
 
 <p align="center"><a href="https://claude.ai/artifact/7co4k6iGbKkXq95zqMmhhA"><img src="docs/images/explainer.png" width="720" alt="The explainer page: a park with a lake, a duck on the lake, and the matrix that says the duck is not in the park"></a></p>
 
@@ -24,15 +24,19 @@ let is_match = road.relates_as(parcel, "T*T***T**")?
 
 | To do this | Use |
 |---|---|
+| Measure a shape or the gap between two shapes | [`area`, `length`, `perimeter`, `centroid`, `distance`](docs/guide.md#planar-measurements) |
+| Export a constructed or repaired shape | [`to_wkb`, `to_wkb_ordered`](docs/guide.md#write-wkb) |
+| Read a record with a size and complexity budget | [`Geom.from_wkb_limited`](docs/guide.md#bound-a-wkb-record) |
 | Ask one question about two shapes | `intersects`, `disjoint`, `equals`, `touches`, `crosses`, `within`, `contains`, `overlaps`, `covers`, `covered_by` |
 | Get the full DE-9IM matrix, or compare it with a pattern | `relate`, `relates_as` |
 | Ask many questions about one shape, also from many threads | `geo.Geom.prepare` |
 | Find the points in a shape, without a geometry for each point | `contains_point(x, y)` on a prepared shape |
 | Find the pairs of two lists that fit a question | `geo.join`, or `geo.par_join` on threads |
 | Check the range of the coordinates, or the OGC rules | `fits`, `is_valid` |
+| Find the first broken rule and its location in the geometry | [`validation_issue`](docs/guide.md#find-a-validation-problem) |
 | Make a valid shape from an invalid one. No other call does this | `repair` |
 
-It reads all 2D types from WKB, also empty and invalid ones. For valid shapes the answer is exact. Invalid shapes have no exact answer: `geo`
+It reads and writes 2D WKB in either byte order, including empty and invalid shapes. Predicates are exact on valid shapes. Planar measurements round to `f64`. Invalid shapes have no exact answer: `geo`
 uses the method of JTS and GEOS. If the answer needs a NaN or an infinity, the call fails with `RelateError`.
 
 ## Results
@@ -81,19 +85,26 @@ examples/run.sh                 # builds the examples and checks their output
 ~/.local/blood/blood test geo   # the unit tests
 ```
 
-The version of the library is 0.5.2. Shapes with thousands of parts are much faster if the parts come in a random order, or if both shapes have many. Many edges
+Version **0.5.4** adds [planar measurements](docs/guide.md#planar-measurements). Use `length()` for linework and
+`perimeter()` to include polygon shells and holes. Run `blood test smoke` to compare measurements with GEOS.
+
+Version **0.5.3** added [WKB budgets](docs/guide.md#bound-a-wkb-record), [validation diagnostics](docs/guide.md#find-a-validation-problem)
+and [WKB output](docs/guide.md#write-wkb). Existing calls to `from_wkb` and `is_valid` still work.
+If you match every case of `geo.Error`, add `LimitExceeded`.
+
+In 0.5.2, shapes with thousands of parts became much faster if the parts come in a random order, or if both shapes have many. Many edges
 that meet in one point no longer take gigabytes ([results/many-parts.md](results/many-parts.md)). The answers are those of 0.5.1.
 
 0.5.1 works as a Git package in another project ([docs/guide.md](docs/guide.md)), and 0.4.0 and 0.5.0 didn't: they use threads in
 `par_join` and `Boxes.par_of`, but didn't ask for them. A package that uses `geo` now has to grant `caps: [.Scheduler]`. The answers are those of 0.5.0.
 
 In 0.5.0, a point in a prepared shape with thousands of parts or holes is found much faster, and so is the repair of such a shape
-([results/many-parts.md](results/many-parts.md)). `Builder` refuses more than 64 levels, as `from_wkb` does. The type `Polygon`, which rounded, is gone from the library.
+([results/many-parts.md](results/many-parts.md)). The [depth limit](docs/guide.md#bound-a-wkb-record) applies to both the builder and WKB. The type `Polygon`, which rounded, is gone from the library.
 
 0.4.0 added `geo.par_join` and `geo.Boxes.par_of`, and builds the index of a long list faster. It also corrected `join` and `Boxes.near`,
 which could miss neighbours of a point with NaN in y only.
 
-Since 0.3.0 the answers are exact, where 0.2.0 copied the wrong answers of GEOS, and `RelateError.EmptyMember` is gone. The other times in
+Since 0.3.0 the predicates are exact, where 0.2.0 copied the wrong answers of GEOS, and `RelateError.EmptyMember` is gone. The other times in
 this repository are those of 0.1.1. On the M4 Max, 0.3.0 takes 0.99 times as long as 0.2.0 in the median of 52 rows, and 1.09 times in the slowest row.
 A collection of polygons that overlap can take up to twice as long (`results/exact.md`).
 

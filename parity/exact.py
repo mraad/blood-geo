@@ -390,8 +390,8 @@ def compare(got, truth):
             have = got[k * NOPS + op]
             if text(have) != (want if op == RELATE else str(want).lower()):
                 wrong.append(((NAMES + PATTERNS)[op], "BA" if k else "AB", text(have), want))
-        # The last three patterns aren't valid: one is short, which is false if the shapes are apart, one has a bad symbol, and one has lower case.
-        for name, have, allowed in zip(("short", "bad symbol", "lower case"), got[k * NOPS + RELATE + 1 + len(PATTERNS):(k + 1) * NOPS], ((0, 2), (2,), (0,))):
+        # The last three patterns aren't valid: one is short, one has a bad symbol, and one has lower case.
+        for name, have, allowed in zip(("short", "bad symbol", "lower case"), got[k * NOPS + RELATE + 1 + len(PATTERNS):(k + 1) * NOPS], ((2,), (2,), (0,))):
             if have not in allowed:
                 wrong.append((name, "BA" if k else "AB", text(have), "an error" if 2 in allowed else "false"))
     return wrong
@@ -545,9 +545,10 @@ def test():
     both = right + [code(x) for x in answers("0F1FF0102", 1, 1)] + [2, 2, 0]
     planted = both.copy()
     planted[3] ^= 1
+    planted[18] = 0
     planted[19] = 0
     planted[NOPS] = 15
-    if compare(both, truth) or [w[0] for w in compare(planted, truth)] != ["touches", "bad symbol", "intersects"]:
+    if compare(both, truth) or [w[0] for w in compare(planted, truth)] != ["touches", "short", "bad symbol", "intersects"]:
         failed += 1
         print("FAILED: the planted error")
     print(f"{len(TESTS)} cases, {failed} failed")

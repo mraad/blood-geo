@@ -27,7 +27,8 @@ pub fn Geom.repair(g: Geom) -> Geom fails { RepairError } {
 }
 
 priv fn repair_or_throw(g: Geom) -> Geom fails { NonFinite, RelateError, Error, RepairError } {
-    let is_far = [c for c in g.xs if c.is_finite() && !is_moderate(c)].len() + [c for c in g.ys if c.is_finite() && !is_moderate(c)].len() > 0
+    let is_far = !g.is_moderate && (g.xs.any({ c => c.is_finite() && !is_moderate(c) })
+        || g.ys.any({ c => c.is_finite() && !is_moderate(c) }))
     if is_far {
         // Then an error is no more than the range of the numbers.
         if (try g.is_valid()) is .Ok(true) { return g.clone() }
@@ -35,8 +36,6 @@ priv fn repair_or_throw(g: Geom) -> Geom fails { NonFinite, RelateError, Error, 
     }
     if is_valid_or_throw(g)? { return g.clone() }
     let to = Builder.new()
-    // A polygon at the deepest level can become a multipolygon.
-    to.room += 1
     add_repaired(g, 0, mut to)?
     let fixed = Builder.finish(move to)?
     if !is_valid_or_throw(fixed)? { fail RepairError.Unsettled }

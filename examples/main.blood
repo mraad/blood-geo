@@ -18,7 +18,11 @@ priv fn predicates() needs { std.sys.Stdio } fails { geo.Error, geo.RelateError,
     let park = park()?
     show("tree", park, shape(.Point, [2.0, 3.0])?)?
     // A hole isn't part of the polygon, so the duck in the lake is outside the park.
-    show("duck", park, shape(.Point, [5.0, 5.0])?)?
+    let duck = shape(.Point, [5.0, 5.0])?
+    show("duck", park, duck)?
+    if park.centroid()? is .Some(c) && park.distance(duck)? is .Some(d) {
+        std.sys.Stdio.write_out("park: area ${park.area()?}, length ${park.length()?}, perimeter ${park.perimeter()?}, centroid (${c.x}, ${c.y}), distance to duck $d\n")?
+    }
     // The park covers the shore of its lake, but "contains" needs a common point of the two interiors.
     show("shore", park, shape(.Line, [4.0, 4.5, 4.0, 5.5])?)?
     show("path", park, shape(.Line, [-2.0, 2.0, 12.0, 2.0])?)?
@@ -63,7 +67,8 @@ priv fn wkb() needs { std.sys.Stdio } fails { geo.Error, geo.RelateError, std.sy
     b.push_u32_le(1)
     b.push_u64_le(2.0f64.to_bits())
     b.push_u64_le(3.0f64.to_bits())
-    let tree = geo.Geom.from_wkb(b.view_of())?
+    let limits = geo.WkbLimits { max_bytes: 21, max_elements: 1, max_rings: 1, max_vertices: 1, max_depth: 1 }
+    let tree = geo.Geom.from_wkb_limited(b.view_of(), limits)?
     let is_inside = park()?.contains(tree)?
     std.sys.Stdio.write_out("wkb: the tree is in the park: $is_inside\n")?
     match try geo.Geom.from_wkb(b.view_of()[..20]) {
@@ -88,7 +93,17 @@ priv fn errors() needs { std.sys.Stdio } fails { geo.Error, std.sys.IoError } {
 priv fn repair() needs { std.sys.Stdio } fails { geo.Error, geo.RelateError, geo.RepairError, std.sys.IoError } {
     let degrees = geo.Rect { x0: -180.0, y0: -90.0, x1: 180.0, y1: 90.0 }
     let bow_tie = shape(.Polygon, [0.0, 0.0, 2.0, 2.0, 2.0, 0.0, 0.0, 2.0, 0.0, 0.0])?
+    if bow_tie.validation_issue()? is .Some(issue) {
+        std.sys.Stdio.write_out("bow tie issue: $issue\n")?
+    }
     let fixed = bow_tie.repair()?
+    let encoded = fixed.to_wkb()?
+    let restored = geo.Geom.from_wkb(encoded.view_of())?
+    let xdr = fixed.to_wkb_ordered(.BigEndian)?
+    let decoded = geo.Geom.from_wkb(xdr.view_of())?
+    let ndr = decoded.to_wkb_ordered(.LittleEndian)?
+    std.sys.Stdio.write_out("WKB byte orders: same bytes after conversion ${ndr.view_of() == encoded.view_of()}\n")?
+    std.sys.Stdio.write_out("WKB round trip: same shape ${restored.equals(fixed)?}\n")?
     std.sys.Stdio.write_out("bow tie: in range ${bow_tie.fits(degrees)}, valid ${bow_tie.is_valid()?}\n")?
     std.sys.Stdio.write_out("repaired: ${fixed.elems()[0].kind}, valid ${fixed.is_valid()?}\n")?
 }

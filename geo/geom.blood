@@ -8,12 +8,14 @@ namespace geo
 
 @derive(Copy, Eq, Show)
 pub enum Error {
-    /// Big-endian WKB, or a type with Z, M or an SRID.
+    /// An unknown byte order, or a type with Z, M or an SRID.
     NotSupported,
     /// Bytes are missing, or left over.
     BadLength,
-    /// More than [[MAX_DEPTH]] geometries in each other.
+    /// Nesting exceeds the limit in [[MAX_DEPTH]].
     TooDeep,
+    /// A caller-supplied WKB budget was exceeded.
+    LimitExceeded,
     NotFinite,
     /// The first and last vertex of a ring differ. A NaN differs from itself.
     NotClosed,
@@ -114,24 +116,27 @@ pub fn Geom.is_finite(g: Geom) -> bool { g.is_finite }
 /// Each coordinate is 0, or 1e-50 to 1e50 without its sign, so products can't overflow or underflow.
 pub fn Geom.is_moderate(g: Geom) -> bool { g.is_moderate }
 
-/// Levels of geometries in each other. This limits the recursion.
+/// Maximum nesting. A multipolygon at this depth may still hold its polygon leaves.
 pub const MAX_DEPTH: u64 = 64
 
 /// Makes one geometry, with the construction rules of GEOS. After an error, drop the builder.
 pub struct Builder {
     priv g: Geom,
     priv open: Option<u64>,
-    /// The levels that can still be opened.
-    priv room: u64,
+    priv depth: u64,
 }
 
 pub fn Builder.new() -> Builder {
-    Builder { g: Geom { xs: [], ys: [], rings: [], elems: [], is_finite: true, is_moderate: true }, open: .None, room: MAX_DEPTH }
+    Builder { g: Geom { xs: [], ys: [], rings: [], elems: [], is_finite: true, is_moderate: true }, open: .None, depth: 0 }
 }
 
 /// Opens a geometry, inside the open container if there is one.
 pub fn Builder.begin(mut b: Builder, kind: Kind) fails { Error } {
-    if b.room == 0 { fail .TooDeep }
+    // Repair can split the last polygon into a multipolygon. Only its leaves get one more level.
+    if b.depth >= MAX_DEPTH {
+        let .Some(parent) = b.open else { fail .TooDeep }
+        if kind != .Polygon || b.g.elems[parent].kind != .MultiPolygon { fail .TooDeep }
+    }
     if b.open is .Some(at) {
         if !b.g.elems[at].kind.holds(kind) { fail .BadStructure }
     } else if !b.g.elems.is_empty() {
@@ -148,7 +153,7 @@ pub fn Builder.begin(mut b: Builder, kind: Kind) fails { Error } {
         envelope: Rect.empty(),
     })
     b.open = .Some(at)
-    b.room -= 1
+    b.depth += 1
 }
 
 /// Starts the coordinates of the open point or line, or the next ring of the open polygon, shell first.
@@ -230,7 +235,7 @@ pub fn Builder.end(mut b: Builder) fails { Error } {
     b.g.elems[at].end = b.g.elems.len()
     let parent = b.g.elems[at].parent
     b.open = parent
-    b.room += 1
+    b.depth -= 1
     if parent is .Some(up) {
         b.g.elems[up].is_empty = b.g.elems[up].is_empty && b.g.elems[at].is_empty
         b.g.elems[up].envelope = joined(b.g.elems[up].envelope, b.g.elems[at].envelope)

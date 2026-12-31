@@ -139,3 +139,92 @@ test "a line of NaN values has an infinite envelope, and is not finite" {
     let big = built(.Point, [1e60, 0.0])?
     assert big.is_finite() && !big.is_moderate()
 }
+
+test "WKB budgets include nested members and empty rings" {
+    let b = mixed()
+    let limits = WkbLimits { max_bytes: b.view_of().len(), max_elements: 6, max_rings: 5, max_vertices: 5, max_depth: 3 }
+    assert Geom.from_wkb_limited(b.view_of(), limits)?.elems().len() == 6
+    for i in 0..5 {
+        let cap = limits
+        if i == 0 { cap.max_bytes -= 1 }
+        if i == 1 { cap.max_elements -= 1 }
+        if i == 2 { cap.max_rings -= 1 }
+        if i == 3 { cap.max_vertices -= 1 }
+        if i == 4 { cap.max_depth -= 1 }
+        assert (try Geom.from_wkb_limited(b.view_of(), cap)).err() == .Some(.LimitExceeded)
+    }
+}
+
+test "WKB preserves nested members, empty points, holes and lines" {
+    let b = mixed()
+    let encoded = Geom.from_wkb(b.view_of())?.to_wkb()?
+    assert encoded.view_of() == b.view_of()
+    let deep = nested(MAX_DEPTH)
+    assert Geom.from_wkb(deep.view_of())?.to_wkb()?.view_of() == deep.view_of()
+    for code in 2..=7u32 {
+        let empty = std.bytes.Bytes.new()
+        header(mut empty, code, 0)
+        assert Geom.from_wkb(empty.view_of())?.to_wkb()?.view_of() == empty.view_of()
+    }
+}
+
+test "WKB uses line type for a linear ring and reserves two NaNs for an empty point" {
+    let ring = built(.LinearRing, [0.0, 0.0, 1.0, 1.0, 2.0, 0.0, 0.0, 0.0])?
+    let bytes = ring.to_wkb()?
+    let line = Geom.from_wkb(bytes.view_of())?
+    assert line.elems()[0].kind == .Line && line.xs() == ring.xs() && line.ys() == ring.ys()
+    let ambiguous = built(.Point, [std.f64.NAN, std.f64.NAN])?
+    assert (try ambiguous.to_wkb()).err() == .Some(.NotFinite)
+    let out = std.bytes.Bytes.new()
+    assert (try write_u32(mut out, .LittleEndian, 4294967296)).err() == .Some(.BadCount)
+}
+
+test "WKB of a repaired multipolygon can be read back" {
+    let fixed = shape(.Polygon, [bow_tie()])?.repair()?
+    let bytes = fixed.to_wkb()?
+    let back = Geom.from_wkb(bytes.view_of())?
+    assert back.elems()[0].kind == .MultiPolygon && back.is_valid()? && back.equals(fixed)?
+}
+
+test "WKB of a multiline matches GEOS for one line and an empty member" {
+    let expected = std.bytes.Bytes.new()
+    let _ = expected.push_hex_decoded("01050000000200000001020000000200000000000000000000000000000000000000000000000000F03F0000000000000040010200000000000000")?
+    let b = Builder.new()
+    b.begin(.MultiLine)?
+    add(mut b, .Line, [[0.0, 0.0, 1.0, 2.0]])?
+    add(mut b, .Line, [])?
+    b.end()?
+    let bytes = Builder.finish(move b)?.to_wkb()?
+    assert bytes.view_of() == expected.view_of()
+}
+
+test "each WKB member has its own byte order" {
+    let mixed_order = std.bytes.Bytes.new()
+    mixed_order.push_byte(0)
+    mixed_order.push_u32_be(7)
+    mixed_order.push_u32_be(2)
+    point_wkb(mut mixed_order, 3.0, -4.0)
+    mixed_order.push_byte(0)
+    mixed_order.push_u32_be(1)
+    mixed_order.push_u64_be(1.5f64.to_bits())
+    mixed_order.push_u64_be(2.0f64.to_bits())
+    let g = Geom.from_wkb(mixed_order.view_of())?
+    assert g.xs()[0] == 3.0 && g.ys()[0] == -4.0 && g.xs()[1] == 1.5 && g.ys()[1] == 2.0
+    let encoded = g.to_wkb_ordered(.BigEndian)?
+    let expected = std.bytes.Bytes.new()
+    let _ = expected.push_hex_decoded("00000000070000000200000000014008000000000000c01000000000000000000000013ff80000000000004000000000000000")?
+    assert encoded.view_of() == expected.view_of()
+    assert refused([2, 0, 0, 0, 1]) == .Some(.NotSupported)
+}
+
+test "big-endian WKB preserves rings, empty members and parser budgets" {
+    let original = mixed()
+    let g = Geom.from_wkb(original.view_of())?
+    let bytes = g.to_wkb_ordered(.BigEndian)?
+    let limits = WkbLimits { max_bytes: bytes.len(), max_elements: 6, max_rings: 5, max_vertices: 5, max_depth: 3 }
+    let restored = Geom.from_wkb_limited(bytes.view_of(), limits)?
+    assert restored.to_wkb()?.view_of() == original.view_of()
+    limits.max_vertices -= 1
+    assert (try Geom.from_wkb_limited(bytes.view_of(), limits)).err() == .Some(.LimitExceeded)
+    for n in 0..bytes.len() { assert refused(bytes.view_of()[..n]) == .Some(.BadLength) }
+}

@@ -1,6 +1,6 @@
 // The GEOS side of the WKB parity test. Only test programs link GEOS.
 //
-//   wkb suite < cases.txt                    A and B of each line (name TAB A TAB B, as WKT or hex WKB) -> records
+//   wkb suite [be] < cases.txt                    A and B of each line (name TAB A TAB B, as WKT or hex WKB) -> records
 //   wkb damage SEED FROM COUNT < records     random damage to small records -> records
 //   wkb compare ANSWERS [planted] < records  a line for each mismatch, then counts
 //
@@ -129,7 +129,7 @@ int main(int argc, char **argv) {
 	const char *mode = argc > 1 ? argv[1] : "";
 	unsigned char *b = NULL;
 	uint32_t n;
-	if (!strcmp(mode, "suite") && argc == 2) {
+	if (!strcmp(mode, "suite") && (argc == 2 || (argc == 3 && !strcmp(argv[2], "be")))) {
 		char *line = NULL;
 		size_t cap = 0;
 		unsigned long refused = 0, written = 0;
@@ -148,6 +148,7 @@ int main(int argc, char **argv) {
 				if (g) {
 					GEOSWKBWriter *to = GEOSWKBWriter_create_r(ctx);
 					GEOSWKBWriter_setOutputDimension_r(ctx, to, 2);
+					GEOSWKBWriter_setByteOrder_r(ctx, to, argc == 3 ? GEOS_WKB_XDR : GEOS_WKB_NDR);
 					w = GEOSWKBWriter_write_r(ctx, to, g, &size);
 					GEOSWKBWriter_destroy_r(ctx, to);
 				}
@@ -204,7 +205,7 @@ int main(int argc, char **argv) {
 			if (want.n == got.n && !memcmp(want.at, got.at, 8 * want.n)) same++;
 			else why = "another geometry";
 		} else {
-			// What GEOS reads and we don't: other byte orders and types, bytes after the end, and deep nesting.
+			// What GEOS reads and we don't: unsupported type codes, bytes after the end, and deep nesting.
 			size_t size = 0;
 			unsigned char *w = NULL;
 			if (head[0] == BAD_LENGTH && (w = GEOSGeomToWKB_buf_r(ctx, g, &size)) && size >= n) why = "we want more bytes";

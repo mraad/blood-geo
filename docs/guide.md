@@ -2,7 +2,7 @@
 
 How to use `geo`, and how it works. All code here is also in [`examples/`](../examples), which `examples/run.sh` builds and checks.
 
-**Contents:** [Start](#start) · [Make a geometry](#make-a-geometry) · [Ask a question](#ask-a-question) · [Read the matrix](#read-the-matrix) · [Prepare](#prepare) · [Join](#join) · [Threads](#threads) · [Check and repair](#check-and-repair) · [Errors](#errors) · [How it works](#how-it-works) · [Limits](#limits)
+**Contents:** [Start](#start) · [Make a geometry](#make-a-geometry) · [Planar measurements](#planar-measurements) · [Ask a question](#ask-a-question) · [Read the matrix](#read-the-matrix) · [Prepare](#prepare) · [Join](#join) · [Threads](#threads) · [Check and repair](#check-and-repair) · [Errors](#errors) · [How it works](#how-it-works) · [Limits](#limits)
 
 ## Start
 
@@ -34,7 +34,29 @@ From WKB, the binary format of databases and of GEOS:
 let parcel = geo.Geom.from_wkb(bytes)?
 ```
 
-Or from coordinates. In a polygon the shell comes first and then the holes, and the last vertex of a ring repeats the first:
+### Bound a WKB record
+
+Use a budget when the bytes come from a client. This budget fits a single point. A collection with a member exceeds the element limit.
+An empty collection or line can fit too. Check `tree.elems()[0].kind` if your application requires a point.
+
+```blood
+let limits = geo.WkbLimits { max_bytes: 21, max_elements: 1, max_rings: 1, max_vertices: 1, max_depth: 1 }
+let tree = geo.Geom.from_wkb_limited(bytes, limits)?
+```
+
+Each limit is inclusive. Zero allows none. The root counts as one element at depth one. All members share the same
+budget. A point or line uses one ring slot, as does an empty polygon. Each shell and hole counts separately.
+A closing vertex counts again. An empty point uses no vertices. The counts correspond to `elems()`, `rings()` and `xs()`.
+
+An exceeded budget gives `Error.LimitExceeded`. The builder and both readers stop at depth 64 (`Error.TooDeep`).
+A multipolygon at depth 64 can hold polygon leaves at depth 65, so a repaired polygon can round-trip.
+An explicit `max_depth` still counts every level, including those leaves.
+The ordinary `from_wkb` applies only the hard depth limit and format checks. If you match every `geo.Error` case,
+include the new variant. Bound the input before buffering it, too. These limits cover parsing, not later joins or repair.
+
+### Build from coordinates
+
+In a polygon, give the shell first and then the holes. Repeat the first vertex to close each ring.
 
 ```blood
 let b = geo.Builder.new()
@@ -47,6 +69,86 @@ let parcel = geo.Builder.finish(move b)?
 
 Collections nest, up to 64 levels: call `begin` for a member before the `end` of its container. Invalid geometries, such as a bow tie, are accepted.
 They have no exact answer, and get that of the method of JTS and GEOS.
+
+### Write WKB
+
+The writer and the limited reader require version 0.5.3 or later. The writer returns an owned `std.bytes.Bytes`. Use `view_of()` to pass the bytes to a reader or a database driver.
+Here the input is a self-crossing polygon. Repair produces two triangles in a multipolygon.
+
+```blood
+let fixed = bow_tie.repair()?
+let encoded = fixed.to_wkb()?
+let restored = geo.Geom.from_wkb(encoded.view_of())?
+std.sys.Stdio.write_out("WKB round trip: same shape ${restored.equals(fixed)?}\n")?
+```
+
+Call `to_wkb()` on the original shape to keep it unchanged. Writing does no validation, repair or reprojection.
+Both readers use the byte-order marker of each geometry. A collection can mix big-endian (XDR, marker 0)
+and little-endian (NDR, marker 1) members. Any other marker gives `Error.NotSupported`.
+The same resource limits apply across all members.
+
+`to_wkb()` defaults to little-endian. Use `to_wkb_ordered(.BigEndian)` for a database or protocol
+that requires XDR. The writer uses the chosen order throughout the record and keeps the original member order.
+
+```blood
+let xdr = fixed.to_wkb_ordered(.BigEndian)?
+let decoded = geo.Geom.from_wkb(xdr.view_of())?
+let ndr = decoded.to_wkb_ordered(.LittleEndian)?
+```
+
+The byte order changes only the encoding.
+Coordinates keep their original double-precision bits. There is no SRID, Z or M.
+
+- A polygon with just an empty shell uses zero rings. A container with empty members keeps them. A container without members uses a count of zero.
+- An empty point uses two NaNs. A nonempty point built with two NaNs fails with `Error.NotFinite` because the reader would treat it as empty.
+- WKB has no standalone linear ring. The writer encodes it as a closed LineString. Polygon rings stay rings.
+- Each count must fit an unsigned 32-bit integer. A larger count gives `Error.BadCount` instead of truncating the output.
+
+## Planar measurements
+
+Version 0.5.4 adds five methods on `geo.Geom`. They use Cartesian XY coordinates. If coordinates are in metres,
+distance and length are in metres and area is in square metres. Project longitude and latitude first if you need metric results.
+
+| Method | Result | Empty geometry |
+|---|---|---|
+| `g.area()?` | Sum of polygon shell areas minus hole areas, regardless of winding | `0.0` |
+| `g.length()?` | Length of lines and standalone linear rings | `0.0` |
+| `g.perimeter()?` | Line length plus polygon boundaries, including holes | `0.0` |
+| `g.centroid()?` | `Option<geo.Point>` with the center of mass | `.None` |
+| `g.distance(other)?` | `Option<f64>` with the minimum separation, zero if the shapes intersect | `.None` if either is empty |
+
+The [example park](../examples/shapes.blood) is a 10 by 10 square. A 2 by 2 lake in its center is a hole.
+The duck floats at the center of the lake.
+
+```blood
+let park = park()?
+let duck = shape(.Point, [5.0, 5.0])?
+let land = park.area()?            // 100 - 4 = 96
+let paths = park.length()?         // 0, the park has no line members
+let fence = park.perimeter()?      // 40 around the park + 8 around the lake
+if park.centroid()? is .Some(c) && park.distance(duck)? is .Some(d) {
+    std.sys.Stdio.write_out("center (${c.x}, ${c.y}), distance to shore $d\n")?
+}
+```
+
+The center is (5, 5), outside the land. The duck is one unit from the nearest shore. A point on land or on the shore
+has distance zero. The centroid can also fall outside a concave polygon or between separate parts.
+
+**Collections.** Totals count each member once, even when members overlap. Empty members contribute nothing.
+For the centroid, polygons with area take precedence over lines and points. With no area, the method weights
+segment midpoints by length. If all segments have zero length, it averages the points, counting each collapsed
+line or ring as one point. A standalone linear ring counts as linework.
+
+**Precision and cost.** All methods reject NaN and infinity with `RelateError.NonFinite`. Check validity before
+measuring invalid polygons. Measurements do no repair or union. The polygon sums use integer arithmetic to
+preserve small differences at large coordinates. Lengths use a scaled hypotenuse and compensated addition.
+Results round to `f64` and can overflow to infinity or underflow to zero. Use `intersects` for a topological decision.
+
+Area, length, perimeter and centroid take linear passes over the geometry. Distance checks `intersects` first
+and propagates any relation error. For disjoint inputs it compares vertices with the other shape's points and
+segments in both directions. This can take quadratic time. Bound input sizes before measuring large pairs.
+
+Run `blood test geo smoke` with GEOS installed to check the fixed examples and the GEOS comparisons.
 
 ## Ask a question
 
@@ -72,6 +174,9 @@ A road through a park gives `1F20F1102`: the interiors share a line (`1`), and t
 
 `a.relates_as(b, "F***1****")` compares it with a pattern. `T` is any dimension, and `*` is anything. This pattern is "next to each
 other": the interiors don't meet, and the boundaries share a line.
+
+Use exactly nine bytes from `TF*012`. A short pattern such as `"T*"` raises `BadPattern` even for disjoint geometries.
+For compatibility with GEOS, lowercase `t` and `f` are accepted but always make the pattern return false.
 
 ## Prepare
 
@@ -104,7 +209,10 @@ geometries whose envelopes don't meet. So don't ask for `disjoint`, or for `equa
 let pairs = geo.par_join(plots, trees, .Contains)?
 ```
 
-It prepares each geometry of the first list, so put the larger ones there. The pairs come in the order of the first list, and are the same for each number of
+It builds the second list's index once. It prepares geometries of the first list in groups of up to 128,
+then releases their indexes and candidate lists. Put the larger shapes in that first list.
+The returned vector still holds all matching pairs. For dense joins, call it on slices and consume each result
+before starting the next slice. The pairs come in the order of the first list, and are the same for each number of
 threads. For a question of your own, make the tree with `geo.Boxes.par_of`, and ask `boxes.near(g)` in each task.
 
 [`examples/pip`](../examples/pip/main.blood) finds the polygon of each point for two files:
@@ -113,6 +221,27 @@ threads. For a question of your own, make the tree with `geo.Boxes.par_of`, and 
 examples/run.sh                                        # also builds target/pip
 target/pip examples/pip/sample target/result.csv       # or your own zones.csv and points.csv
 ```
+
+### Point and zone files
+
+Use the exact headers `id,name,wkb` for zones and `id,label,wkb` for points. Each record occupies one line.
+The first field is a nonempty, unquoted ID of at most 256 bytes. The middle text can contain commas.
+The last field is a hexadecimal polygon or multipolygon in the zones file and a hexadecimal point in the points file.
+For example, this is a complete points file for the [sample zones](../examples/pip/sample/zones.csv).
+
+```csv
+id,label,wkb
+1,tree,010100000000000000000000400000000000000040
+```
+
+The example holds up to one million zones in memory, with a combined row limit of 512 MiB.
+Each zone allows up to 16 MiB of WKB, one million vertices, 65,536 elements and 65,536 ring slots.
+A zone line allows twice the WKB size for hex plus 4,096 bytes. A point line allows 4,096 bytes
+including its 42 hex digits. Points are processed in batches of 65,536 and results keep input order.
+
+Choose a separate result file. The program refuses links to either input and all symbolic link outputs.
+It replaces a regular output file only after every batch succeeds. On a bad row, check the reported file
+and line number, fix the row and rerun. A failed batch leaves the previous result intact.
 
 ## Threads
 
@@ -137,8 +266,9 @@ let good = if parcel.is_valid()? { parcel } else { parcel.repair()? }
 
 | Call | Result |
 |---|---|
-| `g.fits(limits)` | Whether all coordinates are finite and in `limits`. It takes no time |
+| `g.fits(limits)` | Whether all coordinates are finite and in `limits`. Checks each ring envelope, even for holes outside the shell |
 | `g.is_valid()` | Whether `g` follows the OGC rules, without rounding |
+| `g.validation_issue()` | The first broken rule, or `.None` if valid |
 | `g.repair()` | A valid geometry. A valid `g` comes back as it is |
 
 `repair` uses the rules of the "structure" method of `GEOSMakeValid`:
@@ -150,13 +280,43 @@ let good = if parcel.is_valid()? { parcel } else { parcel.repair()? }
 
 A repair changes the geometry, so it can change answers. Look at what you get before you use it.
 
+### Find a validation problem
+
+Use `validation_issue` instead of calling `is_valid` first. Both use the same checks and stop at the first problem.
+This example from [examples/main.blood](../examples/main.blood) identifies the self-intersection of a bow tie.
+
+```blood
+if bow_tie.validation_issue()? is .Some(issue) {
+    std.sys.Stdio.write_out("bow tie issue: $issue\n")?
+}
+```
+
+All indexes start at zero and refer to the original geometry, including empty members. For a collection,
+they continue across members. Ring indexes refer to `g.rings()`, including the slots for points and lines.
+Element indexes refer to `g.elems()`. A polygon's shell is at its `first_ring`.
+
+| `geo.ValidationIssue` | What to inspect |
+|---|---|
+| `NonFiniteCoordinate` | `xs()[vertex]` and `ys()[vertex]` contain a NaN or infinity in at least one ordinate |
+| `TooFewPoints` | `ring` has too few vertices after counting consecutive duplicates once |
+| `SelfIntersection` | `ring` crosses, overlaps or touches itself |
+| `RingIntersection` | Rings `first` and `second` cross or share a segment |
+| `HoleOutsideShell` | The hole at `ring` falls outside its shell |
+| `NestedHoles` | Hole ring `inner` lies in hole ring `outer` |
+| `NestedShells` | Polygon element `inner` lies inside polygon element `outer` |
+| `DisconnectedInterior` | Touching rings divide the interior of polygon `element` |
+
+The order of checks can change. Use the reported indexes to inspect the input. The library never needs to
+round a crossing to report a ring. A malformed record, such as an open polygon ring, fails during construction
+before validation. A failed check propagates `RelateError`. Only `.None` means the geometry passed.
+
 ## Errors
 
 | Error | Cause |
 |---|---|
 | `geo.Error` | The geometry can't be made: bytes are missing, a ring isn't closed, a count is wrong. The cases have comments in `geo/geom.blood` |
 | `RelateError.NonFinite` | The answer needs a point with a NaN or an infinity |
-| `RelateError.BadPattern` | The pattern doesn't have 9 symbols from `TF*012` |
+| `RelateError.BadPattern` | The pattern has a length other than nine bytes or contains an unknown symbol |
 | `RelateError.Degenerate` | An edge without a direction, or a node without edges |
 | `RepairError.OutOfRange` | The geometry isn't valid, and a coordinate other than 0 is below 1e-50 or above 1e50 without its sign |
 | `RepairError.Unsettled` | Rounding makes the edges cross again after each cut. It is very rare |
@@ -185,7 +345,7 @@ slabs by height. A ray then looks only at the edges at its height, also if the g
 `repair` cuts all edges where they meet, and sorts the edges around each point. A walk over the faces between the edges keeps count of how
 often each ring goes around a face. That count tells which faces are in the area, and their edges make the new rings.
 
-### Why the answers are exact
+### Why the predicates are exact
 
 - Each decision is the sign of a small calculation. The usual arithmetic decides if the result is larger than a bound for its error. If not, integers without
   a limit give the sign (`geo/exact.blood`).
@@ -200,6 +360,6 @@ largest coordinate. [known.md](known.md#repair) has the differences.
 
 ## Limits
 
-- 2D only. No Z, M, SRID or curves, and only little-endian WKB.
+- 2D only. No Z, M, SRID or curves. WKB supports both byte orders.
 - No intersection, union or buffer. Only `repair` makes a new geometry.
 - Blood is pre-alpha. This project works with version 0.0.28, and another version can break it.

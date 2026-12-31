@@ -109,13 +109,32 @@ static GEOSGeometry *filled(const GEOSGeometry *ring) {
     return fixed;
 }
 
+/// At a unique leftmost vertex only its two incident edges reach that far.
+/// If they leave in different directions, a wedge next to the vertex has nonzero winding.
+static int has_left_corner(const GEOSGeometry *ring) {
+    const GEOSCoordSequence *s = GEOSGeom_getCoordSeq(ring);
+    unsigned n, left = 0;
+    double x = INFINITY, y = 0, ax, ay, bx, by;
+    int unique = 0;
+    if (!GEOSCoordSeq_getSize(s, &n) || n < 4) return 0;
+    for (unsigned i = 0; i < n - 1; i++) {
+        if (!GEOSCoordSeq_getXY(s, i, &ax, &ay) || !isfinite(ax) || !isfinite(ay)) return 0;
+        if (ax < x) x = ax, y = ay, left = i, unique = 1;
+        else if (ax == x) unique = 0;
+    }
+    if (!unique || !GEOSCoordSeq_getXY(s, left ? left - 1 : n - 2, &ax, &ay)
+                || !GEOSCoordSeq_getXY(s, left + 1, &bx, &by)) return 0;
+    int turn = GEOSOrientationIndex(ax, ay, x, y, bx, by);
+    return turn == 1 || turn == -1;
+}
+
 /// For a ring that GEOS calls empty: it loses some that have an area, for example A B A O B A.
 static int has_area(const GEOSGeometry *ring) {
     double size = 0, edge = 0;
     GEOSGeometry *p = GEOSGeom_createPolygon(GEOSGeom_clone(ring), NULL, 0);
     int has = p && GEOSArea(p, &size) && GEOSLength(ring, &edge) && size > 1e-11 * reach(ring) * edge;
     GEOSGeom_destroy(p);
-    return has;
+    return has || has_left_corner(ring);
 }
 
 /// Whether the common part of two areas is no wider than the rounding.
@@ -234,7 +253,7 @@ static const char *area_difference(const GEOSGeometry *in, GEOSGeometry *want, G
 /// True if a coordinate is not 0 and below 1e-50 or above 1e50. GEOS can then call a valid geometry invalid. exact.py judges the validity.
 static int find_extreme(double *x, double *y, void *found) {
     double v[2] = {fabs(*x), fabs(*y)};
-    for (int i = 0; i < 2; i++) if (v[i] > 1e50 || (v[i] != 0 && v[i] < 1e-50)) *(int *)found = 1;
+    for (int i = 0; i < 2; i++) if (isfinite(v[i]) && (v[i] > 1e50 || (v[i] != 0 && v[i] < 1e-50))) *(int *)found = 1;
     return 1;
 }
 static int is_extreme(const GEOSGeometry *g) {
@@ -279,6 +298,8 @@ int main(int argc, char **argv) {
             if (code == OK) got = read_geometry(&ours);
             if (code > UNREAD) fail("not an answer");
             if ((code == UNREAD) != !g) why = "only one can read it";
+            else if (code == UNSETTLED) { refused[code]++; why = "unexpected Unsettled"; }
+            else if (code == OUT_OF_RANGE && !is_extreme(g)) why = "unexpected OutOfRange";
             else if (code != OK) refused[code]++;
             else if (!got) why = "GEOS can't read the repair";
             else if (GEOSisValid(g) == 1) valid++, why = GEOSEqualsIdentical(g, got) == 1 ? NULL : "a valid geometry has changed";
