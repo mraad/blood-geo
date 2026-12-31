@@ -1,0 +1,200 @@
+/// Planar measurements. Use the integer units of exact.blood for sums that can nearly cancel.
+namespace geo
+
+priv fn measure_unit(g: Geom) -> u64 {
+    let unit: u64 = 1075
+    for v in g.xs { unit = std.num.min(unit, unit_of(v)) }
+    for v in g.ys { unit = std.num.min(unit, unit_of(v)) }
+    unit
+}
+
+/// Keep enough high bits for division even when the integer itself would overflow a double.
+priv fn leading(v: std.bigint.BigInt) -> (f64, i64) {
+    let shift = std.num.max(v.bit_len(), 100) - 100
+    let n = v.abs().shr(shift).to_f64()
+    (if v.is_neg() { -n } else { n }, shift.to_i64())
+}
+
+/// With at most 100 leading bits per operand, exponents beyond this range always underflow or overflow.
+priv fn scaled_value(v: f64, k: i64) -> f64 {
+    if v == 0.0 || k < -1500 { return 0.0 }
+    if k > 1500 { return v * std.f64.INFINITY }
+    times_power(v, k)
+}
+
+priv fn moments() -> Ratio {
+    Ratio { x: std.bigint.BigInt.zero(), y: std.bigint.BigInt.zero(), w: std.bigint.BigInt.zero() }
+}
+
+/// Twice the area and, when requested, six times the first moments, all in integer units.
+priv fn polygon_moments(g: Geom, unit: u64, center: bool) -> Ratio {
+    let total = moments()
+    for e in g.elems {
+        if e.kind != .Polygon { continue }
+        for j in e.first_ring..e.first_ring + e.ring_count {
+            let r = g.rings[j]
+            if r.count == 0 { continue }
+            let ring = moments()
+            let x = big(g.xs[r.first], unit)
+            let y = big(g.ys[r.first], unit)
+            for i in r.first + 1..r.first + r.count {
+                let u = big(g.xs[i], unit)
+                let v = big(g.ys[i], unit)
+                let cross = x.mul(v).sub(y.mul(u))
+                ring.w = ring.w.add(cross)
+                if center {
+                    ring.x = ring.x.add(x.add(u).mul(cross))
+                    ring.y = ring.y.add(y.add(v).mul(cross))
+                }
+                x = move u
+                y = move v
+            }
+            // Shells add and holes subtract, independent of winding.
+            if ring.w.is_neg() == (j == e.first_ring) {
+                total.w = total.w.sub(ring.w)
+                total.x = total.x.sub(ring.x)
+                total.y = total.y.sub(ring.y)
+            } else {
+                total.w = total.w.add(ring.w)
+                total.x = total.x.add(ring.x)
+                total.y = total.y.add(ring.y)
+            }
+        }
+    }
+    total
+}
+
+/// Sum of polygon areas in square coordinate units.
+pub fn Geom.area(g: Geom) -> f64 fails { RelateError } {
+    if !g.is_finite { fail .NonFinite }
+    let unit = measure_unit(g)
+    let (a, shift) = leading(polygon_moments(g, unit, false).w)
+    scaled_value(a, shift + 2 * (unit.to_i64() - 1075) - 1)
+}
+
+priv fn span(a: Point, b: Point) -> f64 { std.f64.hypot(a.x - b.x, a.y - b.y) }
+
+priv fn path_length(g: Geom, boundaries: bool) -> f64 fails { RelateError } {
+    if !g.is_finite { fail .NonFinite }
+    let sum = 0.0
+    let lost = 0.0
+    for e in g.elems {
+        if !boundaries && e.kind == .Polygon { continue }
+        for r in g.rings[e.first_ring..e.first_ring + e.ring_count] {
+            for i in r.first + 1..r.first + r.count {
+                let term = span(point_at(g, i - 1), point_at(g, i)) - lost
+                let next = sum + term
+                if !next.is_finite() { return std.f64.INFINITY }
+                lost = (next - sum) - term
+                sum = next
+            }
+        }
+    }
+    sum
+}
+
+/// Total length of lines and standalone linear rings.
+pub fn Geom.length(g: Geom) -> f64 fails { RelateError } { path_length(g, false)? }
+
+/// Length including polygon shells and holes.
+pub fn Geom.perimeter(g: Geom) -> f64 fails { RelateError } { path_length(g, true)? }
+
+priv fn center_of(m: Ratio, factor: f64, unit: u64) -> Point {
+    let (w, sw) = leading(m.w)
+    let (x, sx) = leading(m.x)
+    let (y, sy) = leading(m.y)
+    let k = unit.to_i64() - 1075 - sw
+    Point { x: scaled_value(x / (factor * w), k + sx), y: scaled_value(y / (factor * w), k + sy) }
+}
+
+/// Area-weighted, then length-weighted, then the mean of points. None for an empty geometry.
+pub fn Geom.centroid(g: Geom) -> Option<Point> fails { RelateError } {
+    if !g.is_finite { fail .NonFinite }
+    if g.xs.is_empty() { return .None }
+    if g.xs.len() == 1 { return .Some(point_at(g, 0)) }
+    let unit = measure_unit(g)
+    let area = polygon_moments(g, unit, true)
+    if !area.w.is_zero() { return .Some(center_of(area, 3.0, unit)) }
+    // The shortest nonzero segment spans at least one coordinate unit. Keep its 52 fraction bits.
+    let weight_unit = std.num.max(unit, 53) - 52
+    let lines = moments()
+    for r in g.rings {
+        for i in r.first + 1..r.first + r.count {
+            let a = point_at(g, i - 1)
+            let b = point_at(g, i)
+            let d = span(a, b)
+            if d == 0.0 { continue }
+            // A finite segment may be longer than the largest double.
+            let weight = if d.is_finite() { big(d, weight_unit) } else {
+                big(std.f64.hypot(a.x / 4.0 - b.x / 4.0, a.y / 4.0 - b.y / 4.0), weight_unit).shl(2)
+            }
+            lines.w = lines.w.add(weight)
+            lines.x = lines.x.add(big(a.x, unit).add(big(b.x, unit)).mul(weight))
+            lines.y = lines.y.add(big(a.y, unit).add(big(b.y, unit)).mul(weight))
+        }
+    }
+    if !lines.w.is_zero() { return .Some(center_of(lines, 2.0, unit)) }
+    let points = moments()
+    for r in g.rings {
+        if r.count == 0 { continue }
+        points.w = points.w.add(std.bigint.BigInt.one())
+        points.x = points.x.add(big(g.xs[r.first], unit))
+        points.y = points.y.add(big(g.ys[r.first], unit))
+    }
+    .Some(center_of(points, 1.0, unit))
+}
+
+/// Exact projection and determinant for extreme coordinates or a nearly cancelled distance.
+priv fn projected_distance(p: Point, a: Point, b: Point) -> f64 {
+    let unit = least_unit([p, a, b])
+    let dx = big(b.x, unit).sub(big(a.x, unit))
+    let dy = big(b.y, unit).sub(big(a.y, unit))
+    let x = big(p.x, unit).sub(big(a.x, unit))
+    let y = big(p.y, unit).sub(big(a.y, unit))
+    let dot = x.mul(dx).add(y.mul(dy))
+    if big_sign(dot) <= 0 { return span(p, a) }
+    let square = dx.mul(dx).add(dy.mul(dy))
+    if big_sign(square.sub(dot)) <= 0 { return span(p, b) }
+    let (cross, sc) = leading(x.mul(dy).sub(y.mul(dx)))
+    let (norm, sn) = leading(square)
+    let length = (if sn % 2 == 0 { norm } else { norm * 2.0 }).sqrt()
+    scaled_value(cross.abs() / length, sc - sn / 2 + unit.to_i64() - 1075)
+}
+
+priv fn nearest_vertex_to_edge(a: Geom, b: Geom, include_points: bool, mut best: f64) {
+    let moderate = a.is_moderate && b.is_moderate
+    for r in b.rings {
+        if r.count == 0 || (r.count == 1 && !include_points) { continue }
+        for i in 0..a.xs.len() {
+            let p = point_at(a, i)
+            let start = point_at(b, r.first)
+            if r.count == 1 {
+                best = least(best, span(p, start))
+                continue
+            }
+            for j in r.first + 1..r.first + r.count {
+                let end = point_at(b, j)
+                if same(start, end) {
+                    best = least(best, span(p, start))
+                } else {
+                    let d = if moderate { segment_distance(p, start, end) } else { 0.0 }
+                    let scale = greatest((p.x - start.x).abs(), (p.y - start.y).abs())
+                    best = least(best, if d > 1e-6 * scale { d } else { projected_distance(p, start, end) })
+                }
+                start = end
+            }
+        }
+    }
+}
+
+/// Minimum planar distance. None if either geometry is empty.
+pub fn Geom.distance(a: Geom, b: Geom) -> Option<f64> fails { RelateError } {
+    if !a.is_finite || !b.is_finite { fail .NonFinite }
+    if a.xs.is_empty() || b.xs.is_empty() { return .None }
+    if a.intersects(b)? { return .Some(0.0) }
+    // For disjoint segments a closest pair includes at least one endpoint.
+    let best = std.f64.INFINITY
+    nearest_vertex_to_edge(a, b, true, mut best)
+    nearest_vertex_to_edge(b, a, false, mut best)
+    .Some(best)
+}

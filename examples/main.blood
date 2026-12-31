@@ -18,7 +18,11 @@ priv fn predicates() needs { std.sys.Stdio } fails { geo.Error, geo.RelateError,
     let park = park()?
     show("tree", park, shape(.Point, [2.0, 3.0])?)?
     // A hole isn't part of the polygon, so the duck in the lake is outside the park.
-    show("duck", park, shape(.Point, [5.0, 5.0])?)?
+    let duck = shape(.Point, [5.0, 5.0])?
+    show("duck", park, duck)?
+    if park.centroid()? is .Some(c) && park.distance(duck)? is .Some(d) {
+        std.sys.Stdio.write_out("park: area ${park.area()?}, length ${park.length()?}, perimeter ${park.perimeter()?}, centroid (${c.x}, ${c.y}), distance to duck $d\n")?
+    }
     // The park covers the shore of its lake, but "contains" needs a common point of the two interiors.
     show("shore", park, shape(.Line, [4.0, 4.5, 4.0, 5.5])?)?
     show("path", park, shape(.Line, [-2.0, 2.0, 12.0, 2.0])?)?

@@ -13,6 +13,11 @@ extern service Geos {
     fn from_wkb(ctx: Context, wkb: [u8]) -> Option<Geom> = "GEOSGeomFromWKB_buf_r"
     fn destroy(ctx: Context, g: Geom) = "GEOSGeom_destroy_r"
     fn area(ctx: Context, g: Geom, mut out: f64) -> i32 = "GEOSArea_r"
+    fn length(ctx: Context, g: Geom, mut out: f64) -> i32 = "GEOSLength_r"
+    fn centroid(ctx: Context, g: Geom) -> Option<Geom> = "GEOSGetCentroid_r"
+    fn get_x(ctx: Context, g: Geom, mut out: f64) -> i32 = "GEOSGeomGetX_r"
+    fn get_y(ctx: Context, g: Geom, mut out: f64) -> i32 = "GEOSGeomGetY_r"
+    fn distance(ctx: Context, a: Geom, b: Geom, mut out: f64) -> i32 = "GEOSDistance_r"
     fn intersection(ctx: Context, a: Geom, b: Geom) -> Option<Geom> = "GEOSIntersection_r"
 }
 

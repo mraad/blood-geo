@@ -2,7 +2,7 @@
 
 How to use `geo`, and how it works. All code here is also in [`examples/`](../examples), which `examples/run.sh` builds and checks.
 
-**Contents:** [Start](#start) · [Make a geometry](#make-a-geometry) · [Ask a question](#ask-a-question) · [Read the matrix](#read-the-matrix) · [Prepare](#prepare) · [Join](#join) · [Threads](#threads) · [Check and repair](#check-and-repair) · [Errors](#errors) · [How it works](#how-it-works) · [Limits](#limits)
+**Contents:** [Start](#start) · [Make a geometry](#make-a-geometry) · [Planar measurements](#planar-measurements) · [Ask a question](#ask-a-question) · [Read the matrix](#read-the-matrix) · [Prepare](#prepare) · [Join](#join) · [Threads](#threads) · [Check and repair](#check-and-repair) · [Errors](#errors) · [How it works](#how-it-works) · [Limits](#limits)
 
 ## Start
 
@@ -103,6 +103,52 @@ Coordinates keep their original double-precision bits. There is no SRID, Z or M.
 - An empty point uses two NaNs. A nonempty point built with two NaNs fails with `Error.NotFinite` because the reader would treat it as empty.
 - WKB has no standalone linear ring. The writer encodes it as a closed LineString. Polygon rings stay rings.
 - Each count must fit an unsigned 32-bit integer. A larger count gives `Error.BadCount` instead of truncating the output.
+
+## Planar measurements
+
+Version 0.5.4 adds five methods on `geo.Geom`. They use Cartesian XY coordinates. If coordinates are in metres,
+distance and length are in metres and area is in square metres. Project longitude and latitude first if you need metric results.
+
+| Method | Result | Empty geometry |
+|---|---|---|
+| `g.area()?` | Sum of polygon shell areas minus hole areas, regardless of winding | `0.0` |
+| `g.length()?` | Length of lines and standalone linear rings | `0.0` |
+| `g.perimeter()?` | Line length plus polygon boundaries, including holes | `0.0` |
+| `g.centroid()?` | `Option<geo.Point>` with the center of mass | `.None` |
+| `g.distance(other)?` | `Option<f64>` with the minimum separation, zero if the shapes intersect | `.None` if either is empty |
+
+The [example park](../examples/shapes.blood) is a 10 by 10 square. A 2 by 2 lake in its center is a hole.
+The duck floats at the center of the lake.
+
+```blood
+let park = park()?
+let duck = shape(.Point, [5.0, 5.0])?
+let land = park.area()?            // 100 - 4 = 96
+let paths = park.length()?         // 0, the park has no line members
+let fence = park.perimeter()?      // 40 around the park + 8 around the lake
+if park.centroid()? is .Some(c) && park.distance(duck)? is .Some(d) {
+    std.sys.Stdio.write_out("center (${c.x}, ${c.y}), distance to shore $d\n")?
+}
+```
+
+The center is (5, 5), outside the land. The duck is one unit from the nearest shore. A point on land or on the shore
+has distance zero. The centroid can also fall outside a concave polygon or between separate parts.
+
+**Collections.** Totals count each member once, even when members overlap. Empty members contribute nothing.
+For the centroid, polygons with area take precedence over lines and points. With no area, the method weights
+segment midpoints by length. If all segments have zero length, it averages the points, counting each collapsed
+line or ring as one point. A standalone linear ring counts as linework.
+
+**Precision and cost.** All methods reject NaN and infinity with `RelateError.NonFinite`. Check validity before
+measuring invalid polygons. Measurements do no repair or union. The polygon sums use integer arithmetic to
+preserve small differences at large coordinates. Lengths use a scaled hypotenuse and compensated addition.
+Results round to `f64` and can overflow to infinity or underflow to zero. Use `intersects` for a topological decision.
+
+Area, length, perimeter and centroid take linear passes over the geometry. Distance checks `intersects` first
+and propagates any relation error. For disjoint inputs it compares vertices with the other shape's points and
+segments in both directions. This can take quadratic time. Bound input sizes before measuring large pairs.
+
+Run `blood test geo smoke` with GEOS installed to check the fixed examples and the GEOS comparisons.
 
 ## Ask a question
 
@@ -299,7 +345,7 @@ slabs by height. A ray then looks only at the edges at its height, also if the g
 `repair` cuts all edges where they meet, and sorts the edges around each point. A walk over the faces between the edges keeps count of how
 often each ring goes around a face. That count tells which faces are in the area, and their edges make the new rings.
 
-### Why the answers are exact
+### Why the predicates are exact
 
 - Each decision is the sign of a small calculation. The usual arithmetic decides if the result is larger than a bound for its error. If not, integers without
   a limit give the sign (`geo/exact.blood`).
