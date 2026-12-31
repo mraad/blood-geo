@@ -7,7 +7,13 @@ priv struct Context { priv raw: u64 }
 @repr(transparent) @derive(Copy)
 priv struct Geom { priv raw: u64 }
 
+@repr(transparent) @derive(Copy)
+priv struct CoordSeq { priv raw: u64 }
+
 extern service Geos {
+    fn nearest(ctx: Context, a: Geom, b: Geom) -> Option<CoordSeq> = "GEOSNearestPoints_r"
+    fn free_seq(ctx: Context, seq: CoordSeq) = "GEOSCoordSeq_destroy_r"
+    fn get_xy(ctx: Context, seq: CoordSeq, i: u32, mut x: f64, mut y: f64) -> i32 = "GEOSCoordSeq_getXY_r"
     fn init() -> Option<Context> = "GEOS_init_r"
     fn finish(ctx: Context) = "GEOS_finish_r"
     fn from_wkb(ctx: Context, wkb: [u8]) -> Option<Geom> = "GEOSGeomFromWKB_buf_r"
@@ -40,6 +46,19 @@ priv fn geos_area(ctx: Context, g: Geom) -> f64 needs { Geos } fails { GeosFaile
     let a = 0.0
     if Geos.area(ctx, g, mut a) != 1 { fail GeosFailed { call: 2 } }
     a
+}
+
+priv fn geos_nearest(ctx: Context, a: Geom, b: Geom) -> (geo.Point, geo.Point) needs { Geos } fails { GeosFailed } {
+    let .Some(seq) = Geos.nearest(ctx, a, b) else { fail GeosFailed { call: 6 } }
+    defer Geos.free_seq(ctx, seq)
+    let x = 0.0
+    let y = 0.0
+    let u = 0.0
+    let v = 0.0
+    if Geos.get_xy(ctx, seq, 0, mut x, mut y) != 1 || Geos.get_xy(ctx, seq, 1, mut u, mut v) != 1 {
+        fail GeosFailed { call: 7 }
+    }
+    (geo.Point { x, y }, geo.Point { x: u, y: v })
 }
 
 priv fn geos_free(ctx: Context, gs: [Geom]) needs { Geos } { for g in gs { Geos.destroy(ctx, g) } }

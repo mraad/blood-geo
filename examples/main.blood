@@ -24,6 +24,10 @@ priv fn predicates() needs { std.sys.Stdio } fails { geo.Error, geo.RelateError,
         std.sys.Stdio.write_out("park: area ${park.area()?}, length ${park.length()?}, perimeter ${park.perimeter()?}, centroid (${c.x}, ${c.y}), distance to duck $d\n")?
     }
     std.sys.Stdio.write_out("within one unit of land: ${duck.dwithin(park, 1.0)?}\n")?
+    let pier = shape(.Point, [4.5, 5.0])?
+    if pier.nearest_points(park)? is .Some((p, q)) {
+        std.sys.Stdio.write_out("pier (${p.x}, ${p.y}), shore (${q.x}, ${q.y})\n")?
+    }
     let hull = park.convex_hull()?
     std.sys.Stdio.write_out("hull: area ${hull.area()?}, covers duck ${hull.covers(duck)?}\n")?
     // The park covers the shore of its lake, but "contains" needs a common point of the two interiors.

@@ -26,6 +26,10 @@ needs { Geos } fails { geo.Error, geo.RelateError, GeosFailed } {
         let within = Geos.within_distance(ctx, a, b, radius)
         assert (within == 0 || within == 1) && g.dwithin(other, radius)? == (within == 1)
     }
+    let .Some((p, q)) = g.nearest_points(other)? else { assert false; return }
+    let (u, v) = geos_nearest(ctx, a, b)?
+    // Ties may give different endpoints.
+    assert (std.f64.hypot(p.x - q.x, p.y - q.y) - std.f64.hypot(u.x - v.x, u.y - v.y)).abs() < 1e-10
     assert (d - distance).abs() < 1e-10
     assert (g.area()? - geos_area(ctx, a)?).abs() < 1e-10
     assert (g.perimeter()? - length).abs() < 1e-10

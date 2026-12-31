@@ -185,6 +185,21 @@ A zero radius tests intersection. A negative radius or an empty input gives fals
 or coordinate gives `RelateError.NonFinite`. Threshold comparisons use exact squared distances. For example,
 a point at (1, 1e-100) is outside a unit circle at the origin even though its distance rounds to 1.
 
+The two coordinates returned by `nearest_points` follow argument order. An empty input gives
+`.None`. The pier below is in the lake, halfway between its nearest shore and the duck.
+
+```blood
+let pier = shape(.Point, [4.5, 5.0])?
+if pier.nearest_points(park)? is .Some((p, q)) {
+    std.sys.Stdio.write_out("pier (${p.x}, ${p.y}), shore (${q.x}, ${q.y})\n")?
+}
+```
+
+Here `p` is (4.5, 5) and `q` is (4, 5), inside a boundary segment. Intersecting geometries return
+the same shared point twice. If several pairs minimize the distance, any one can be returned.
+Projections and proper crossings round to representable coordinates. Use `distance` for the gap
+and `dwithin` to test a threshold directly.
+
 ## Ask a question
 
 | Call | True if |
