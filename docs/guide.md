@@ -117,7 +117,9 @@ let inside = hull.covers(duck)?    // true
 
 Empty input gives an empty collection. One distinct vertex gives a point. Collinear vertices give a
 line joining the two extremes. Otherwise the result is a closed polygon without redundant collinear
-vertices. Sorting takes O(n log n) time and O(n) space. Turns use the exact orientation predicate.
+vertices. At 64 vertices or more with moderate coordinates, the algorithm keeps four extremes
+and sorts only points that can extend their hull, including candidates on a tied extreme edge.
+It uses exact turns for both filtering and construction. Worst-case time is O(n log n) and space is O(n).
 A NaN or infinity gives `Error.NotFinite`.
 
 ## Planar measurements

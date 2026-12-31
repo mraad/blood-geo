@@ -27,3 +27,20 @@ test "hull includes every part and keeps extreme turns" {
         assert triangle.elems()[0].kind == .Polygon && triangle.xs().len() == 4
     }
 }
+
+test "pruning keeps tied corners, repeated extremes and collinear endpoints" {
+    let cases: Vec<Vec<f64>> = [[0.0f64, 0.0, 0.0, 2.0, 4.0, 2.0, 4.0, 0.0], [0.0f64, 3.0, 0.0, 1.0, 0.0, 2.0],
+        [1.0f64, 1.0, 2.0, 2.0, 3.0, 3.0], [1.0f64, 0.0, 2.0, 0.0, 3.0, 0.0]]
+    for xy in cases {
+        let expected = shape(.Line, [xy.clone()])?.convex_hull()?
+        let b = Builder.new()
+        b.begin(.Line)?
+        b.ring()?
+        for _ in 0..16u64 {
+            for i in 0..xy.len() / 2 { b.vertex(xy[2 * i], xy[2 * i + 1])? }
+        }
+        b.end()?
+        let actual = Builder.finish(move b)?.convex_hull()?
+        assert actual.equals(expected)? && actual.xs().len() == expected.xs().len()
+    }
+}

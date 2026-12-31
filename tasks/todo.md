@@ -35,5 +35,5 @@ Keep finite-input results exact where required. Check against the integer refere
 
 - [x] Adaptive polygon area with exact fallback.
 - [x] Adaptive polygon centroid with exact fallback and unchanged lower-dimensional rules.
-- [ ] Convex hull sorting, allocation and exact turn performance.
+- [x] Convex hull sorting, allocation and exact turn performance.
 - [ ] Compare real map workloads on macOS and Linux ARM64, including GEOS and BloodGeo.
