@@ -28,3 +28,12 @@
 - [x] Distinguish a thin shell from a collapsed one in the repair judge for seed 53101, block nonfinite.12000, case 532 A (`docs/known.md`)
 - [ ] The times of 0.3.0 on Linux and Windows
 - [ ] The times of `is_valid` and `repair` against GEOS
+
+## geo 0.5.6
+
+Keep finite-input results exact where required. Check against the integer reference and GEOS before accepting a speedup.
+
+- [ ] Adaptive polygon area with exact fallback.
+- [ ] Adaptive polygon centroid with exact fallback and unchanged lower-dimensional rules.
+- [ ] Convex hull sorting, allocation and exact turn performance.
+- [ ] Compare real map workloads on macOS and Linux ARM64, including GEOS and BloodGeo.
