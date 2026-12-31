@@ -8,6 +8,11 @@ needs { Geos } fails { geo.Error, geo.RelateError, GeosFailed } {
     defer Geos.destroy(ctx, b)
     let .Some(center) = Geos.centroid(ctx, a) else { fail GeosFailed { call: 4 } }
     defer Geos.destroy(ctx, center)
+    let .Some(expected) = Geos.hull(ctx, a) else { fail GeosFailed { call: 5 } }
+    defer Geos.destroy(ctx, expected)
+    let .Some(actual) = Geos.from_wkb(ctx, g.convex_hull()?.to_wkb()?.view_of()) else { fail GeosFailed { call: 1 } }
+    defer Geos.destroy(ctx, actual)
+    assert Geos.equals(ctx, expected, actual) == 1
     let x = 0.0
     let y = 0.0
     let length = 0.0

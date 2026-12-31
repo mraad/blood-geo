@@ -1,0 +1,29 @@
+namespace geo
+
+test "convex hull handles empty, repeated, collinear and nonfinite input" {
+    let empty = shape(.Polygon, [])?.convex_hull()?
+    assert empty.elems()[0].kind == .Collection && empty.elems()[0].is_empty
+    let single = shape(.Line, [[1.0, 2.0, 1.0, 2.0]])?.convex_hull()?
+    assert single.elems()[0].kind == .Point && single.xs().len() == 1
+    let line = shape(.Line, [[2.0, 2.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0]])?.convex_hull()?
+    assert line.elems()[0].kind == .Line && line.xs().len() == 2 && line.length()? == std.f64.hypot(2.0, 2.0)
+    let bad = shape(.Point, [[std.f64.NAN, 1.0]])?
+    assert (try bad.convex_hull()) is .Err(.NotFinite)
+}
+
+test "hull includes every part and keeps extreme turns" {
+    let b = Builder.new()
+    b.begin(.Collection)?
+    add(mut b, .Polygon, [box_ring(0.0, 0.0, 4.0, 4.0), box_ring(1.0, 1.0, 2.0, 2.0)])?
+    add(mut b, .Line, [[0.0, 2.0, 2.0, 2.0]])?
+    add(mut b, .Point, [[6.0, 2.0]])?
+    b.end()?
+    let g = Builder.finish(move b)?
+    let h = g.convex_hull()?
+    assert h.area()? == 20.0 && h.xs().len() == 6 && h.covers(g)?
+    assert h.equals(h.convex_hull()?)?
+    for s in [1e-200f64, 1e200] {
+        let triangle = shape(.Line, [[0.0, 0.0, s, s, s, 0.0]])?.convex_hull()?
+        assert triangle.elems()[0].kind == .Polygon && triangle.xs().len() == 4
+    }
+}

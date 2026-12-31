@@ -104,6 +104,22 @@ Coordinates keep their original double-precision bits. There is no SRID, Z or M.
 - WKB has no standalone linear ring. The writer encodes it as a closed LineString. Polygon rings stay rings.
 - Each count must fit an unsigned 32-bit integer. A larger count gives `Error.BadCount` instead of truncating the output.
 
+## Convex hull
+
+`convex_hull()` wraps the vertices of every member in the smallest convex shape. It fills holes and
+bridges gaps. In the [park example](../examples/main.blood), the lake becomes part of the hull.
+
+```blood
+let hull = park.convex_hull()?
+let area = hull.area()?            // 100, including the lake
+let inside = hull.covers(duck)?    // true
+```
+
+Empty input gives an empty collection. One distinct vertex gives a point. Collinear vertices give a
+line joining the two extremes. Otherwise the result is a closed polygon without redundant collinear
+vertices. Sorting takes O(n log n) time and O(n) space. Turns use the exact orientation predicate.
+A NaN or infinity gives `Error.NotFinite`.
+
 ## Planar measurements
 
 Version 0.5.4 adds five methods on `geo.Geom`. They use Cartesian XY coordinates. If coordinates are in metres,
@@ -363,5 +379,5 @@ largest coordinate. [known.md](known.md#repair) has the differences.
 ## Limits
 
 - 2D only. No Z, M, SRID or curves. WKB supports both byte orders.
-- No intersection, union or buffer. Only `repair` makes a new geometry.
+- No intersection, union or buffer. Use `repair` or `convex_hull` to construct a new geometry.
 - Blood is pre-alpha. This project works with version 0.0.28, and another version can break it.
