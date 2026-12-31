@@ -159,8 +159,9 @@ line or ring as one point. A standalone linear ring counts as linework.
 
 **Precision and cost.** All methods reject NaN and infinity with `RelateError.NonFinite`. Check validity before
 measuring invalid polygons. Measurements do no repair or union. For a single shell with moderate coordinates, area and centroid keep
-each product and addition residual in four floating-point slots. For the centroid, each edge contributes
-both endpoints separately so a rounded endpoint sum cannot shift the result. If a residual does not fit, the entire
+the running sums in four floating-point slots. Area pairs each x with the difference of its neighboring
+y values. Centroid combines the two endpoint coordinates for each axis and keeps any rounding error as
+a separate term. For example, the exact sum of 1 and 2⁻⁵⁴ needs two terms. If a residual does not fit, the entire
 sum restarts with integers. Holes, collections and extreme coordinates use integers directly. Both paths
 round once, so a unit square at (1e12, 1e12) still has area 1. Lengths use a scaled hypotenuse and compensated addition.
 Results round to `f64` and can overflow to infinity or underflow to zero. Use `intersects` for a topological decision.

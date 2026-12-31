@@ -125,3 +125,28 @@ test "centroid agrees bit for bit with integer moments across scales" {
         assert same(c, expected)
     }
 }
+
+test "regrouped products preserve every bit through cancellation and expansion overflow" {
+    let seed: u64 = 57001
+    let scales = [1.0f64, 1e-45, 1e45, 1e-22, 1e22]
+    let retries: u64 = 0
+    for i in 0..120u64 {
+        let origin = if i % 3 == 0 { 1e12 } else { 0.0 }
+        let xy: Vec<f64> = [origin, origin]
+        for j in 0..32u64 {
+            let scale = if i % 3 == 1 { scales[j % 5] } else { 1.0 }
+            seed = seed * 48271 % 2147483647
+            xy.push(origin + seed.to_f64() / 2147483647.0 * scale)
+        }
+        xy.push(origin)
+        xy.push(origin)
+        let g = shape(.Polygon, [move xy])?
+        let unit = measure_unit(g)
+        let m = polygon_moments(g, unit, true)
+        assert g.area()? == coordinate(m.w, std.bigint.BigInt.one(), 2 * (unit.to_i64() - 1075) - 1)?
+        let .Some(c) = g.centroid()? else { assert false; return }
+        assert same(c, center_of(m, 3, unit)?)
+        if expanded(g, true) is .None { retries += 1 }
+    }
+    assert retries > 0 && retries < 120
+}

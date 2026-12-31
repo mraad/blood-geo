@@ -78,6 +78,13 @@ priv fn two_sum(mut a: f64, b: f64) -> f64 {
 }
 
 @inline
+priv fn split_sum(a: f64, b: f64) -> Dd {
+    let hi = a
+    let lo = two_sum(mut hi, b)
+    Dd { hi, lo }
+}
+
+@inline
 priv fn accumulate(mut s: Expansion, term: f64) -> bool {
     let e = two_sum(mut s.hi, term)
     if e == 0.0 { return true }
@@ -104,6 +111,16 @@ priv fn expanded(g: Geom, center: bool) -> Option<Sums> {
     if !g.is_moderate || g.elems.len() != 1 || g.elems[0].kind != .Polygon || g.rings.len() != 1 { return .None }
     let zero = Expansion { hi: 0.0, mid: 0.0, lo: 0.0, tail: 0.0 }
     let s = Sums { x: zero, y: zero, w: zero }
+    if g.xs.is_empty() { return .Some(s) }
+    if !center {
+        // Collect the two shoelace terms containing each x. Keep the subtraction residual.
+        let prev = g.ys[g.ys.len() - 2]
+        for i in 0..g.xs.len() - 1 {
+            if !moment(mut s.w, g.xs[i], split_sum(g.ys[i + 1], -prev)) { return .None }
+            prev = g.ys[i]
+        }
+        return .Some(s)
+    }
     for i in 1..g.xs.len() {
         let x = g.xs[i - 1]
         let y = g.ys[i - 1]
@@ -111,13 +128,15 @@ priv fn expanded(g: Geom, center: bool) -> Option<Sums> {
         let v = g.ys[i]
         let left = dd_mul(dd(x), dd(v))
         let right = dd_mul(dd(-y), dd(u))
-        if !add_product(mut s.w, left) || !add_product(mut s.w, right) { return .None }
-        if center {
-            // Multiply each endpoint separately so rounding x + u cannot move the centroid.
-            for term in [left, right] {
-                if !moment(mut s.x, x, term) || !moment(mut s.x, u, term) ||
-                    !moment(mut s.y, y, term) || !moment(mut s.y, v, term) { return .None }
-            }
+        // Pair like-sized terms before multiplying. Neither the cross nor the endpoint sums may lose a bit.
+        let high = split_sum(left.hi, right.hi)
+        let low = split_sum(left.lo, right.lo)
+        let a = split_sum(x, u)
+        let b = split_sum(y, v)
+        for term in [Dd { hi: high.hi, lo: low.hi }, Dd { hi: high.lo, lo: low.lo }] {
+            if term.hi == 0.0 && term.lo == 0.0 { continue }
+            if !add_product(mut s.w, term) || !moment(mut s.x, a.hi, term) || !moment(mut s.y, b.hi, term) ||
+                (a.lo != 0.0 && !moment(mut s.x, a.lo, term)) || (b.lo != 0.0 && !moment(mut s.y, b.lo, term)) { return .None }
         }
     }
     .Some(s)

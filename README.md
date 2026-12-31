@@ -88,6 +88,9 @@ examples/run.sh                 # builds the examples and checks their output
 ~/.local/blood/blood test geo   # the unit tests
 ```
 
+Version **0.5.7** reduces the products needed for single-shell area and centroid.
+See the [accuracy checks and timings](results/zones/moments.md) for the comparison with 0.5.6.
+
 Version **0.5.6** accelerates [polygon measurements](docs/guide.md#planar-measurements) with exact fallback
 and filters [convex hull](docs/guide.md#convex-hull) candidates before sorting.
 See the [96-zone comparison with BloodGeo and GEOS](results/zones/README.md) for timings and exact checks.
