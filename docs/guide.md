@@ -170,6 +170,27 @@ examples/run.sh                                        # also builds target/pip
 target/pip examples/pip/sample target/result.csv       # or your own zones.csv and points.csv
 ```
 
+### Point and zone files
+
+Use the exact headers `id,name,wkb` for zones and `id,label,wkb` for points. Each record occupies one line.
+The first field is a nonempty, unquoted ID of at most 256 bytes. The middle text can contain commas.
+The last field is a hexadecimal polygon or multipolygon in the zones file and a hexadecimal point in the points file.
+For example, this is a complete points file for the [sample zones](../examples/pip/sample/zones.csv).
+
+```csv
+id,label,wkb
+1,tree,010100000000000000000000400000000000000040
+```
+
+The example holds up to one million zones in memory, with a combined row limit of 512 MiB.
+Each zone allows up to 16 MiB of WKB, one million vertices, 65,536 elements and 65,536 ring slots.
+A zone line allows twice the WKB size for hex plus 4,096 bytes. A point line allows 4,096 bytes
+including its 42 hex digits. Points are processed in batches of 65,536 and results keep input order.
+
+Choose a separate result file. The program refuses links to either input and all symbolic link outputs.
+It replaces a regular output file only after every batch succeeds. On a bad row, check the reported file
+and line number, fix the row and rerun. A failed batch leaves the previous result intact.
+
 ## Threads
 
 Geometries and prepared geometries never change, so tasks can share them. `std.tasks` divides the work:

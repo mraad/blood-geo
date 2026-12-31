@@ -16,6 +16,43 @@ for row in '1,' '1,x' '1,,0' '1,,zz' '1,,0101'; do
 	code=0; target/pip target/pip-bad target/pip-bad.csv 2> target/pip-bad.err || code=$?
 	[ $code = 1 ] && grep -q 'points.csv, line 2' target/pip-bad.err || { cat target/pip-bad.err; echo "FAIL: pip and the row '$row'"; exit 1; }
 done
+# Headers, aliases, limits and failure after the first batch.
+python3 - <<'PY'
+from pathlib import Path
+import os, subprocess, tempfile
+sample = Path('examples/pip/sample')
+with tempfile.TemporaryDirectory(dir='target') as folder:
+    root = Path(folder)
+    points, zones = root/'points.csv', root/'zones.csv'
+    for file in (points, zones):
+        file.write_bytes((sample/file.name).read_bytes())
+    def run(path, expected=1):
+        result = subprocess.run(['target/pip', root, path], capture_output=True)
+        assert result.returncode == expected, result
+        return result.stderr
+    link, hard = root/'link', root/'hard'
+    link.symlink_to(points.name)
+    os.link(zones, hard)
+    for path in (zones, points, link, hard):
+        assert b'separate regular file' in run(path)
+    assert link.is_symlink()
+    for file in (points, zones):
+        assert file.read_bytes() == (sample/file.name).read_bytes()
+    out = root/'out.csv'
+    out.write_bytes(b'previous')
+    header, row = points.read_bytes().splitlines(keepends=True)[:2]
+    for bad in (b'', row, b'id,name,wkb\n'+row, header+b'"a,b"'+row[1:],
+                header+row[1:], header+b'1,'+b'x'*4096+row[3:], header+row.rstrip()+b'00\n'):
+        points.write_bytes(bad)
+        assert b'points.csv, line' in run(out)
+        assert out.read_bytes() == b'previous'
+    points.write_bytes(header + row*65536 + b'bad\n')
+    assert b'line 65538' in run(out)
+    assert out.read_bytes() == b'previous'
+    points.write_bytes(header + row*65537)
+    run(out, 0)
+    assert out.read_bytes() == b'point,zones,zone\n'+b'1,1,1\n'*65537
+PY
 rm -rf target/git-package
 mkdir -p target/git-package/{repo,project}
 cp -R geo target/git-package/repo/
