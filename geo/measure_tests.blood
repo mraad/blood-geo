@@ -97,8 +97,8 @@ test "small translated areas and centroids survive extreme scales" {
 test "expanded area matches integer shoelace even under cancellation" {
     for xy in [box_ring(1e12, 1e12, 1e12 + 1.0, 1e12 + 1.0), box_ring(-0.3, 0.1, 0.7, 1.1)] {
         let g = shape(.Polygon, [xy.clone()])?
-        let unit = measure_unit(g)
-        let expected = coordinate(polygon_moments(g, unit, false).w, std.bigint.BigInt.one(), 2 * (unit.to_i64() - 1075) - 1)?
+        let (m, unit) = polygon_moments(g, false, false)
+        let expected = coordinate(m.w, std.bigint.BigInt.one(), 2 * (unit.to_i64() - 1075) - 1)?
         assert expanded(g, false) is .Some(_) && g.area()? == expected
     }
     let tiny = shape(.Polygon, [box_ring(0.0, 0.0, 1e-160, 1e-160)])?
@@ -119,8 +119,8 @@ test "centroid agrees bit for bit with integer moments across scales" {
     for xy in [box_ring(1e12, 1e12, 1e12 + 1.0, 1e12 + 1.0), box_ring(-0.3, 0.1, 0.7, 1.1),
         box_ring(1e-50, 1e-50, 1e50, 1e50), box_ring(0.0, 0.0, 1e-160, 1e-160)] {
         let g = shape(.Polygon, [xy.clone()])?
-        let unit = measure_unit(g)
-        let expected = center_of(polygon_moments(g, unit, true), 3, unit)?
+        let (m, unit) = polygon_moments(g, true, false)
+        let expected = center_of(m, 3, unit)?
         let .Some(c) = g.centroid()? else { assert false; return }
         assert same(c, expected)
     }
@@ -141,8 +141,7 @@ test "regrouped products preserve every bit through cancellation and expansion o
         xy.push(origin)
         xy.push(origin)
         let g = shape(.Polygon, [move xy])?
-        let unit = measure_unit(g)
-        let m = polygon_moments(g, unit, true)
+        let (m, unit) = polygon_moments(g, true, false)
         assert g.area()? == coordinate(m.w, std.bigint.BigInt.one(), 2 * (unit.to_i64() - 1075) - 1)?
         let .Some(c) = g.centroid()? else { assert false; return }
         assert same(c, center_of(m, 3, unit)?)
@@ -181,11 +180,27 @@ test "local estimates agree with integer moments at small and large scales" {
             xy.push(-scale)
             xy.push(scale)
             let g = shape(.Polygon, [move xy])?
-            let unit = measure_unit(g)
-            let m = polygon_moments(g, unit, true)
+            let (m, unit) = polygon_moments(g, true, false)
             assert g.area()? == coordinate(m.w, std.bigint.BigInt.one(), 2 * (unit.to_i64() - 1075) - 1)?
             let .Some(c) = g.centroid()? else { assert false; return }
             assert same(c, center_of(m, 3, unit)?)
         }
     }
+}
+
+test "multiple shells and holes combine before rounding even when one ring needs integers" {
+    let b = Builder.new()
+    b.begin(.MultiPolygon)?
+    add(mut b, .Polygon, [box_ring(-10.0, -10.0, -1.0, -1.0), box_ring(-9.99, -9.99, -1.01, -1.01)])?
+    add(mut b, .Polygon, [])?
+    add(mut b, .Polygon, [[1e-45, 1e-45, 1e-20, 0.0, 0.3, 1e-22, 1e24, 1.3, 1e44, 1e44,
+        1.1, 1e24, 1e-20, 0.2, 1e-45, 1e-45]])?
+    b.end()?
+    let g = Builder.finish(move b)?
+    assert expanded_ring(g, g.rings[0], true) is .Some(_)
+    assert expanded_ring(g, g.rings[g.rings.len() - 1], true) is .None
+    let (m, unit) = polygon_moments(g, true, false)
+    assert g.area()? == coordinate(m.w, std.bigint.BigInt.one(), 2 * (unit.to_i64() - 1075) - 1)?
+    let .Some(c) = g.centroid()? else { assert false; return }
+    assert same(c, center_of(m, 3, unit)?)
 }

@@ -26,29 +26,46 @@ priv fn moments() -> Ratio {
     Ratio { x: std.bigint.BigInt.zero(), y: std.bigint.BigInt.zero(), w: std.bigint.BigInt.zero() }
 }
 
+priv fn ring_moments(g: Geom, r: Ring, unit: u64, center: bool, expand: bool) -> Ratio {
+    if expand && expanded_ring(g, r, center) is .Some(s) {
+        let ring = moments()
+        ring.w = integer_sum(s.w, 2)
+        if center {
+            ring.x = integer_sum(s.x, 3)
+            ring.y = integer_sum(s.y, 3)
+        }
+        return ring
+    }
+    let ring = moments()
+    let x = big(g.xs[r.first], unit)
+    let y = big(g.ys[r.first], unit)
+    for i in r.first + 1..r.first + r.count {
+        let u = big(g.xs[i], unit)
+        let v = big(g.ys[i], unit)
+        let cross = x.mul(v).sub(y.mul(u))
+        ring.w = ring.w.add(cross)
+        if center {
+            ring.x = ring.x.add(x.add(u).mul(cross))
+            ring.y = ring.y.add(y.add(v).mul(cross))
+        }
+        x = move u
+        y = move v
+    }
+    ring
+}
+
 /// Twice the area and, when requested, six times the first moments, all in integer units.
-priv fn polygon_moments(g: Geom, unit: u64, center: bool) -> Ratio {
+priv fn polygon_moments(g: Geom, center: bool, adaptive: bool) -> (Ratio, u64) {
+    // Use one exact grid for every ring, including any that need an integer retry.
+    let expand = adaptive && g.is_moderate && (center || g.rings.len() > 1)
+    let unit = if expand { 1075u64 - 256 } else { measure_unit(g) }
     let total = moments()
     for e in g.elems {
         if e.kind != .Polygon { continue }
         for j in e.first_ring..e.first_ring + e.ring_count {
             let r = g.rings[j]
             if r.count == 0 { continue }
-            let ring = moments()
-            let x = big(g.xs[r.first], unit)
-            let y = big(g.ys[r.first], unit)
-            for i in r.first + 1..r.first + r.count {
-                let u = big(g.xs[i], unit)
-                let v = big(g.ys[i], unit)
-                let cross = x.mul(v).sub(y.mul(u))
-                ring.w = ring.w.add(cross)
-                if center {
-                    ring.x = ring.x.add(x.add(u).mul(cross))
-                    ring.y = ring.y.add(y.add(v).mul(cross))
-                }
-                x = move u
-                y = move v
-            }
+            let ring = ring_moments(g, r, unit, center, expand)
             // Shells add and holes subtract, independent of winding.
             if ring.w.is_neg() == (j == e.first_ring) {
                 total.w = total.w.sub(ring.w)
@@ -61,7 +78,7 @@ priv fn polygon_moments(g: Geom, unit: u64, center: bool) -> Ratio {
             }
         }
     }
-    total
+    (total, unit)
 }
 
 // TwoSum passes every rounding residual to the next slot. A full expansion means retry with integers.
@@ -109,19 +126,24 @@ priv fn moment(mut s: Expansion, factor: f64, cross: Dd) -> bool {
 
 priv fn expanded(g: Geom, center: bool) -> Option<Sums> {
     if !g.is_moderate || g.elems.len() != 1 || g.elems[0].kind != .Polygon || g.rings.len() != 1 { return .None }
+    expanded_ring(g, g.rings[0], center)
+}
+
+priv fn expanded_ring(g: Geom, r: Ring, center: bool) -> Option<Sums> {
+    let end = r.first + r.count
     let zero = Expansion { hi: 0.0, mid: 0.0, lo: 0.0, tail: 0.0 }
     let s = Sums { x: zero, y: zero, w: zero }
-    if g.xs.is_empty() { return .Some(s) }
+    if r.count == 0 { return .Some(s) }
     if !center {
         // Collect the two shoelace terms containing each x. Keep the subtraction residual.
-        let prev = g.ys[g.ys.len() - 2]
-        for i in 0..g.xs.len() - 1 {
+        let prev = g.ys[end - 2]
+        for i in r.first..end - 1 {
             if !moment(mut s.w, g.xs[i], split_sum(g.ys[i + 1], -prev)) { return .None }
             prev = g.ys[i]
         }
         return .Some(s)
     }
-    for i in 1..g.xs.len() {
+    for i in r.first + 1..end {
         let x = g.xs[i - 1]
         let y = g.ys[i - 1]
         let u = g.xs[i]
@@ -244,8 +266,8 @@ pub fn Geom.area(g: Geom) -> f64 fails { RelateError } {
         if s.w.mid == 0.0 && s.w.lo == 0.0 && s.w.tail == 0.0 { return s.w.hi.abs() * 0.5 }
         return coordinate(integer_sum(s.w, 2).abs(), std.bigint.BigInt.one(), -513)?
     }
-    let unit = measure_unit(g)
-    coordinate(polygon_moments(g, unit, false).w, std.bigint.BigInt.one(), 2 * (unit.to_i64() - 1075) - 1)?
+    let (area, unit) = polygon_moments(g, false, true)
+    coordinate(area.w, std.bigint.BigInt.one(), 2 * (unit.to_i64() - 1075) - 1)?
 }
 
 priv fn span(a: Point, b: Point) -> f64 { std.f64.hypot(a.x - b.x, a.y - b.y) }
@@ -310,19 +332,9 @@ pub fn Geom.centroid(g: Geom) -> Option<Point> fails { RelateError } {
             local_coordinate(t.x, w, t.origin.x, t.span.x, t.bound) is .Some(x) &&
             local_coordinate(t.y, w, t.origin.y, t.span.y, t.bound) is .Some(y) { return .Some(Point { x, y }) }
     }
-    let fast = expanded(g, true)
-    if fast is .Some(s) {
-        let w = integer_sum(s.w, 2)
-        if !w.is_zero() {
-            let area = Ratio { x: integer_sum(s.x, 3), y: integer_sum(s.y, 3), w }
-            return .Some(center_of(area, 3, 1075 - 256)?)
-        }
-    }
-    let unit = measure_unit(g)
-    if fast is .None {
-        let area = polygon_moments(g, unit, true)
-        if !area.w.is_zero() { return .Some(center_of(area, 3, unit)?) }
-    }
+    let (area, grid) = polygon_moments(g, true, true)
+    if !area.w.is_zero() { return .Some(center_of(area, 3, grid)?) }
+    let unit = if g.is_moderate { measure_unit(g) } else { grid }
     // The shortest nonzero segment spans at least one coordinate unit. Keep its 52 fraction bits.
     let weight_unit = std.num.max(unit, 53) - 52
     let lines = moments()

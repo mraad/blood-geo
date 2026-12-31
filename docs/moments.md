@@ -57,3 +57,18 @@ inside the narrower half gap. A tie, a full expansion or a near-zero weight trig
 
 For example, a rectangle one representable step wide at x = 1 has its center exactly halfway
 between doubles. The fast check declines the tie. Integer division rounds it to 1 by ties-to-even.
+
+## Holes and multiple polygons
+
+For multiple rings, accumulate each signed area and its first moments as four-component
+expansions. Convert the components to integers on a common grid before adding the shells
+and subtracting the holes. The grid spacing is 2⁻²⁵⁶ per coordinate, squared for areas and
+cubed for first moments. Moderate coordinates need at most 219 fractional bits. For products
+of degree two or three the extra space also accommodates the 52 trailing significand bits
+read when converting a component. If an expansion fills, recompute just that ring with integers
+on the same grid. Extreme coordinates use a grid chosen from the input instead.
+
+For example, a 10 by 10 square centered at (5, 5) with a 2 by 2 hole centered at (2, 2)
+has area 96 and centroid (5.125, 5.125) in either winding. The x numerator is
+100 × 5 − 4 × 2 = 492 before dividing by 96. The y calculation is identical.
+If all polygon area cancels, the existing line and point rules still apply.

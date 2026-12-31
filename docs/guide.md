@@ -163,8 +163,9 @@ try a [local calculation with an error bound](moments.md). When that check is in
 the running sums in four floating-point slots. Area pairs each x with the difference of its neighboring
 y values. Centroid combines the two endpoint coordinates for each axis and keeps any rounding error as
 a separate term. For example, the exact sum of 1 and 2⁻⁵⁴ needs two terms. If a residual does not fit, the entire
-sum restarts with integers. Holes, collections and extreme coordinates use integers directly. Both paths
-round once, so a unit square at (1e12, 1e12) still has area 1. Lengths use a scaled hypotenuse and compensated addition.
+ring restarts with integers. For holes and multiple polygons, each ring gets its own expansion and
+the signed contributions combine on a common integer grid. Extreme coordinates use integers directly.
+All paths round once, so a unit square at (1e12, 1e12) still has area 1. Lengths use a scaled hypotenuse and compensated addition.
 Results round to `f64` and can overflow to infinity or underflow to zero. Use `intersects` for a topological decision.
 
 Area, length, perimeter and centroid take linear passes over the geometry. Distance checks `intersects` first

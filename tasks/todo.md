@@ -43,4 +43,4 @@ Keep finite-input results exact where required. Check against the integer refere
 - [x] Translate compact rings only when the coordinate differences are exact.
 - [x] Bound accumulated errors and decline ambiguous area estimates.
 - [x] Check centroid division by its exact residual before accepting either coordinate.
-- [ ] Accumulate holes and multiple shells independently with per-ring fallback.
+- [x] Accumulate holes and multiple shells independently with per-ring fallback.
