@@ -5,7 +5,6 @@
 namespace geo
 
 /// A point of the plane: a vertex, or the crossing of two segments in their interiors.
-@derive(Copy)
 priv struct Spot {
     /// For a crossing, only near the point.
     priv near: Point,
