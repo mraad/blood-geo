@@ -253,7 +253,7 @@ static const char *area_difference(const GEOSGeometry *in, GEOSGeometry *want, G
 /// True if a coordinate is not 0 and below 1e-50 or above 1e50. GEOS can then call a valid geometry invalid. exact.py judges the validity.
 static int find_extreme(double *x, double *y, void *found) {
     double v[2] = {fabs(*x), fabs(*y)};
-    for (int i = 0; i < 2; i++) if (v[i] > 1e50 || (v[i] != 0 && v[i] < 1e-50)) *(int *)found = 1;
+    for (int i = 0; i < 2; i++) if (isfinite(v[i]) && (v[i] > 1e50 || (v[i] != 0 && v[i] < 1e-50))) *(int *)found = 1;
     return 1;
 }
 static int is_extreme(const GEOSGeometry *g) {
@@ -298,6 +298,8 @@ int main(int argc, char **argv) {
             if (code == OK) got = read_geometry(&ours);
             if (code > UNREAD) fail("not an answer");
             if ((code == UNREAD) != !g) why = "only one can read it";
+            else if (code == UNSETTLED) { refused[code]++; why = "unexpected Unsettled"; }
+            else if (code == OUT_OF_RANGE && !is_extreme(g)) why = "unexpected OutOfRange";
             else if (code != OK) refused[code]++;
             else if (!got) why = "GEOS can't read the repair";
             else if (GEOSisValid(g) == 1) valid++, why = GEOSEqualsIdentical(g, got) == 1 ? NULL : "a valid geometry has changed";

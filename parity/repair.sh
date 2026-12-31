@@ -30,7 +30,13 @@ ring = lambda r: word(3, 1, len(r)) + b''.join(struct.pack('<2d', *p) for p in r
 tie, square, half = ([(0, 0), (2, 2), (2, 0), (0, 2), (0, 0)], [(0, 0), (2, 0), (2, 2), (0, 2), (0, 0)], [(0, 0), (1, 1), (0, 2), (0, 0)])
 open(sys.argv[1] + '/planted.cases', 'wb').write(word(0) + ring(tie) + ring(square))
 open(sys.argv[1] + '/planted.repair', 'wb').write(word(0) + ring(half) + word(0) + ring(square))
+open(sys.argv[1] + '/refused.repair', 'wb').write(word(1, 2))
 P
+if $T/judge $T/planted.cases $T/refused.repair > "$T/refused.out"; then
+    echo "FAILED: ordinary geometries cannot be refused"; exit 1
+fi
+grep -q '^mismatch 0 A: unexpected OutOfRange' "$T/refused.out"
+grep -q '^mismatch 0 B: unexpected Unsettled' "$T/refused.out"
 { $T/judge $T/planted.cases $T/planted.repair || true; } | grep '^mismatch 0 A: another area' > /dev/null || { echo "FAILED: a planted error was not found"; rc=1; }
 # A hole with a NaN, and a shell with a part that GEOS loses: the repair is right, and the judge has to see that without the NaN.
 python3 - $T <<'P'
