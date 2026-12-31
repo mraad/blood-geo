@@ -36,8 +36,9 @@ let is_match = road.relates_as(parcel, "T*T***T**")?
 | Find the points in a shape, without a geometry for each point | `contains_point(x, y)` on a prepared shape |
 | Find the pairs of two lists that fit a question | `geo.join`, or `geo.par_join` on threads |
 | Check the range of the coordinates, or the OGC rules | `fits`, `is_valid` |
+| Apply strict, repair, audit or quarantine policy to WKB | [`ingest_wkb`](docs/guide.md#geometry-ingestion) |
 | Find the first broken rule and its location in the geometry | [`validation_issue`](docs/guide.md#find-a-validation-problem) |
-| Make a valid shape from an invalid one. No other call does this | `repair` |
+| Make a valid shape from an invalid one | `repair` |
 
 It reads and writes 2D WKB in either byte order, including empty and invalid shapes. Predicates are exact on valid shapes. Planar measurements round to `f64`. Invalid shapes have no exact answer: `geo`
 uses the method of JTS and GEOS. If the answer needs a NaN or an infinity, the call fails with `RelateError`.

@@ -96,14 +96,23 @@ priv fn errors() needs { std.sys.Stdio } fails { geo.Error, std.sys.IoError } {
     }
 }
 
-/// Checks a geometry, and repairs one that isn't valid. No other call repairs anything.
+/// Checks a geometry, and repairs one that isn't valid.
 priv fn repair() needs { std.sys.Stdio } fails { geo.Error, geo.RelateError, geo.RepairError, std.sys.IoError } {
     let degrees = geo.Rect { x0: -180.0, y0: -90.0, x1: 180.0, y1: 90.0 }
     let bow_tie = shape(.Polygon, [0.0, 0.0, 2.0, 2.0, 2.0, 0.0, 0.0, 2.0, 0.0, 0.0])?
-    if bow_tie.validation_issue()? is .Some(issue) {
+    let bytes = bow_tie.to_wkb()?
+    let limits = geo.WkbLimits { max_bytes: 1048576, max_elements: 1024,
+        max_rings: 4096, max_vertices: 50000, max_depth: 16 }
+    let policy = geo.IngestPolicy.strict(limits)
+    policy.bounds = .Some(degrees)
+    policy.mode = .Repair
+    policy.clearance = 0.000001
+    policy.max_checks = 100000
+    let report = geo.ingest_wkb(bytes.view_of(), policy)
+    if report.issue is .Some(issue) {
         std.sys.Stdio.write_out("bow tie issue: $issue\n")?
     }
-    let fixed = bow_tie.repair()?
+    let .Some(fixed) = report.geometry else { fail geo.RepairError.Unsettled }
     let encoded = fixed.to_wkb()?
     let restored = geo.Geom.from_wkb(encoded.view_of())?
     let xdr = fixed.to_wkb_ordered(.BigEndian)?

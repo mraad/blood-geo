@@ -1,0 +1,114 @@
+/// Read a bounded WKB record and decide whether to send it to the application.
+namespace geo
+
+@derive(Copy, Eq, Show)
+pub enum IngestMode { Strict, Repair, Audit, Quarantine }
+
+@derive(Copy, Eq, Show)
+pub enum IngestStatus { Rejected, Accepted, Repaired, Audited, Quarantined }
+
+@derive(Copy, Eq, Show)
+pub enum IngestError {
+    BadPolicy, Decode(Error), NonFinite, OutsideBounds, InvalidTopology,
+    ValidationFailed, RepairFailed(RepairError), RepairOutsideBounds,
+}
+
+pub struct IngestPolicy {
+    pub mode: IngestMode,
+    pub limits: WkbLimits,
+    pub bounds: Option<Rect>,
+    pub clearance: f64,
+    pub max_checks: u64,
+}
+
+pub fn IngestPolicy.strict(limits: WkbLimits) -> IngestPolicy {
+    IngestPolicy { mode: .Strict, limits, bounds: .None, clearance: 0.0, max_checks: 0 }
+}
+
+/// Only Accepted and Repaired carry a geometry. Keep the input bytes for quarantine.
+pub struct IngestReport {
+    pub status: IngestStatus,
+    pub geometry: Option<Geom>,
+    pub error: Option<IngestError>,
+    pub issue: Option<ValidationIssue>,
+    pub extreme: bool,
+    pub near: bool,
+    pub incomplete: bool,
+}
+
+priv fn outside_bounds(g: Geom, policy: IngestPolicy) -> bool {
+    if policy.bounds is .Some(b) { return !g.fits(b) }
+    false
+}
+
+/// The budget includes visits to incident edges and empty rings.
+priv fn ingest_clearance(g: Geom, policy: IngestPolicy, mut out: IngestReport) {
+    let left = policy.max_checks
+    let s = proximity(.Radius, policy.clearance)
+    s.unit = std.num.min(unit_of(policy.clearance), measure_unit(g))
+    let radius = big(policy.clearance, s.unit)
+    s.num = radius.mul(radius)
+    for i in 0..g.xs.len() {
+        let p = point_at(g, i)
+        for ring in g.rings {
+            let count = if ring.count > 1 { ring.count - 1 } else { 1 }
+            for j in 0..count {
+                if left == 0 { out.incomplete = true; return }
+                left -= 1
+                if ring.count == 0 { continue }
+                let a = point_at(g, ring.first + j)
+                let b = if ring.count == 1 { a } else { point_at(g, ring.first + j + 1) }
+                if p.x == b.x && p.y == b.y { continue }
+                // At the first endpoint test the edge length instead of a zero gap.
+                if p.x == a.x && p.y == a.y { a = b }
+                consider(mut s, p, a, b, g.is_moderate)
+                if s.done { out.near = true; return }
+            }
+        }
+    }
+}
+
+pub fn ingest_wkb(bytes: [u8], policy: IngestPolicy) -> IngestReport {
+    let out = IngestReport {
+        status: .Rejected, geometry: .None, error: .Some(.BadPolicy), issue: .None,
+        extreme: false, near: false, incomplete: false,
+    }
+    if !policy.clearance.is_finite() || policy.clearance < 0.0 { return move out }
+    if policy.bounds is .Some(b) {
+        if !b.x0.is_finite() || !b.x1.is_finite() || !b.y0.is_finite() || !b.y1.is_finite()
+            || b.x0 > b.x1 || b.y0 > b.y1 { return move out }
+    }
+    out.error = .None
+    if policy.mode == .Audit { out.status = .Audited }
+    if policy.mode == .Quarantine { out.status = .Quarantined }
+    let decoded = try Geom.from_wkb_limited(bytes, policy.limits)
+    let g = match move decoded {
+        .Ok(shape) => move shape,
+        .Err(e) => { out.error = .Some(.Decode(e)); return move out }
+    }
+    if !g.is_finite { out.error = .Some(.NonFinite); return move out }
+    if outside_bounds(g, policy) { out.error = .Some(.OutsideBounds); return move out }
+    out.extreme = !g.is_moderate
+    if policy.clearance > 0.0 && g.xs.len() > 1 { ingest_clearance(g, policy, mut out) }
+    let .Ok(issue) = try g.validation_issue() else { out.error = .Some(.ValidationFailed); return move out }
+    out.issue = issue
+    if issue == .None {
+        if policy.mode != .Audit { out.status = .Accepted; out.geometry = .Some(move g) }
+    } else if policy.mode != .Repair {
+        out.error = .Some(.InvalidTopology)
+    } else {
+        let repaired = try g.repair()
+        match move repaired {
+            .Err(e) => { out.error = .Some(.RepairFailed(e)) }
+            .Ok(fixed) => {
+                if !fixed.is_finite || outside_bounds(fixed, policy) {
+                    out.error = .Some(.RepairOutsideBounds)
+                } else {
+                    out.status = .Repaired
+                    out.geometry = .Some(move fixed)
+                }
+            }
+        }
+    }
+    move out
+}

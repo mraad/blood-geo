@@ -39,9 +39,10 @@ priv fn add_row(mut table: Table, b: [u8], line: u64, zones: bool) fails { BadRo
         wkb.push(hi * 16 + lo)
         k += 2
     }
-    let .Ok(g) = try geo.Geom.from_wkb_limited(wkb.view_of(), limits) else { fail BadRow { line } }
+    let report = geo.ingest_wkb(wkb.view_of(), geo.IngestPolicy.strict(limits))
+    let .Some(g) = report.geometry else { fail BadRow { line } }
     let kind = g.elems()[0].kind
-    if !(if zones { kind == .Polygon || kind == .MultiPolygon } else { kind == .Point }) { fail BadRow { line } }
+    if !(if zones { kind == .Polygon || kind == .MultiPolygon } else { kind == .Point && g.xs().len() == 1 }) { fail BadRow { line } }
     table.geoms.push(move g)
     table.ids.push([c for c in b[..first]])
 }
@@ -105,7 +106,7 @@ needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     try { .Some(read_batch(mut reader, zones)?) } catch {
         BadRow { line } => {
             let name = if zones { "zones.csv" } else { "points.csv" }
-            std.sys.Stdio.eprintln("pip: $name, line $line: invalid header, id or WKB, or input limit exceeded")
+            std.sys.Stdio.eprintln("pip: $name, line $line: invalid header, id, WKB or topology, or input limit exceeded")
             .None
         }
         _ => ?,
