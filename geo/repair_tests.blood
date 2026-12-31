@@ -138,3 +138,12 @@ test "validation identifies the broken rule and its place in the flat arrays" {
     let .Some(.RingIntersection { first, second }) = crossed.validation_issue()? else { assert false; return }
     assert (first == 0 && second == 1) || (first == 1 && second == 0)
 }
+
+test "repair distinguishes nonfinite coordinates from extreme finite coordinates" {
+    let invalid = shape(.Line, [[0.0, 1e60, 0.0, 1e60]])?
+    assert (try invalid.repair()).err() == .Some(.OutOfRange)
+    let valid = shape(.Point, [[1e60, 1.0]])?
+    assert valid.repair()?.xs()[0] == 1e60
+    let bad = shape(.Point, [[std.f64.INFINITY, 1.0]])?
+    assert bad.repair()?.elems()[0].is_empty
+}

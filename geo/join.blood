@@ -75,6 +75,9 @@ pub fn join(a: [Geom], b: [Geom], is_match: (u64, u64) -> bool fails E) -> Vec<(
     out
 }
 
+/// Release prepared geometries and candidate lists before starting the next group.
+priv const JOIN_BATCH: u64 = 128
+
 /// Candidates for one task. A geometry with more is divided.
 priv const JOIN_PART: u64 = 4096
 
@@ -93,6 +96,18 @@ needs { std.tasks.Tasks }
 fails { RelateError }
 requires op != .Relate && op != .Pattern {
     let boxes = Boxes.par_of(b)
+    let out: Vec<(u64, u64)> = []
+    for part in 0..parts_of(a.len(), JOIN_BATCH) {
+        let base = part * JOIN_BATCH
+        let batch = a[base..std.num.min(base + JOIN_BATCH, a.len())]
+        append_join_batch(mut out, boxes, batch, base, b, op)?
+    }
+    out
+}
+
+priv fn append_join_batch(mut out: Vec<(u64, u64)>, boxes: Boxes, a: [Geom], base: u64, b: [Geom], op: Predicate)
+needs { std.tasks.Tasks }
+fails { RelateError } {
     let firsts = std.tasks.par_map_dynamic(a, 8) { g => try join_one(boxes, g, b, op) }
     let parts: Vec<ManyPart> = []
     let joined: Vec<Joined> = []
@@ -110,15 +125,14 @@ requires op != .Relate && op != .Pattern {
             .Matches(_) => std.Result.Ok([]),
         }
     }
-    let out: Vec<(u64, u64)> = []
     let k: u64 = 0
     for i in 0..joined.len() {
         match joined[i] {
-            .Matches(js) => { for j in js { out.push((i, j)) } }
+            .Matches(js) => { for j in js { out.push((base + i, j)) } }
             .Many(_, _) => {
                 while k < parts.len() && parts[k].i == i {
                     match seconds[k] {
-                        .Ok(js) => { for j in js { out.push((i, j)) } }
+                        .Ok(js) => { for j in js { out.push((base + i, j)) } }
                         .Err(e) => { fail e }
                     }
                     k += 1
@@ -126,7 +140,6 @@ requires op != .Relate && op != .Pattern {
             }
         }
     }
-    out
 }
 
 priv fn join_one(boxes: Boxes, g: Geom, b: [Geom], op: Predicate) -> Joined fails { RelateError } {

@@ -160,7 +160,10 @@ geometries whose envelopes don't meet. So don't ask for `disjoint`, or for `equa
 let pairs = geo.par_join(plots, trees, .Contains)?
 ```
 
-It prepares each geometry of the first list, so put the larger ones there. The pairs come in the order of the first list, and are the same for each number of
+It builds the second list's index once. It prepares geometries of the first list in groups of up to 128,
+then releases their indexes and candidate lists. Put the larger shapes in that first list.
+The returned vector still holds all matching pairs. For dense joins, call it on slices and consume each result
+before starting the next slice. The pairs come in the order of the first list, and are the same for each number of
 threads. For a question of your own, make the tree with `geo.Boxes.par_of`, and ask `boxes.near(g)` in each task.
 
 [`examples/pip`](../examples/pip/main.blood) finds the polygon of each point for two files:

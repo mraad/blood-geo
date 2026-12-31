@@ -486,3 +486,18 @@ test "many holes in one point are valid, and each is in the list once" {
         assert ring_issue(mut touches, g, 0)? == .None && touches.list.len() == 200 && g.is_valid()?
     }
 }
+
+test "parallel join keeps global indexes across batches and split candidates" {
+    let a = [shape(.Point, [[0.0, 0.0]])? for _ in 0..JOIN_BATCH]
+    a.push(shape(.Polygon, [box_ring(1.0, 1.0, 3.0, 3.0)])?)
+    a.push(shape(.Point, [[0.0, 0.0]])?)
+    let b = [shape(.Point, [[2.0, 2.0]])? for _ in 0..JOIN_PART + 1]
+    b.push(shape(.Point, [[0.0, 0.0]])?)
+    provide { std.tasks.PoolTasks } {
+        let pairs = par_join(a, b, .Intersects)?
+        assert pairs.len() == JOIN_BATCH + JOIN_PART + 2
+        for i in 0..JOIN_BATCH { assert pairs[i] == (i, JOIN_PART + 1) }
+        for j in 0..JOIN_PART + 1 { assert pairs[JOIN_BATCH + j] == (JOIN_BATCH, j) }
+        assert pairs[pairs.len() - 1] == (JOIN_BATCH + 1, JOIN_PART + 1)
+    }
+}
