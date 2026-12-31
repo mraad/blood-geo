@@ -32,6 +32,19 @@ test "planar measurements agree with GEOS on polygons with holes, lines and poin
     provide { Geos } {
         let .Some(ctx) = Geos.init() else { fail GeosFailed { call: 0 } }
         defer Geos.finish(ctx)
+        let paths = geo.Builder.new()
+        let shifted = geo.Builder.new()
+        paths.begin(.Line)?
+        shifted.begin(.Line)?
+        paths.ring()?
+        shifted.ring()?
+        for i in 0..257u64 {
+            paths.vertex(i.to_f64(), (i % 3).to_f64())?
+            shifted.vertex(i.to_f64() + 0.25, 4.0 + (i % 5).to_f64())?
+        }
+        paths.end()?
+        shifted.end()?
+        compare_measures(ctx, geo.Builder.finish(move paths)?, geo.Builder.finish(move shifted)?)?
         for i in 1..33u64 {
             let t = i.to_f64()
             let p = geo.Builder.new()

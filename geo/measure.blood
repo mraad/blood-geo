@@ -161,31 +161,79 @@ priv fn projected_distance(p: Point, a: Point, b: Point) -> f64 {
     scaled_value(cross.abs() / length, sc - sn / 2 + unit.to_i64() - 1075)
 }
 
+priv fn vertex_distance(p: Point, start: Point, end: Point, moderate: bool) -> f64 {
+    if same(start, end) { return span(p, start) }
+    let d = if moderate { segment_distance(p, start, end) } else { 0.0 }
+    let scale = greatest((p.x - start.x).abs(), (p.y - start.y).abs())
+    if d > 1e-6 * scale { d } else { projected_distance(p, start, end) }
+}
+
+/// A lower bound using just the larger gap along one axis.
+priv fn box_gap(p: Point, r: Rect) -> f64 {
+    greatest(0.0, greatest(greatest(r.x0 - p.x, p.x - r.x1), greatest(r.y0 - p.y, p.y - r.y1)))
+}
+
+/// The low bit distinguishes a segment from a standalone point at the same index.
+priv fn distance_tree(g: Geom, include_points: bool) -> Tree {
+    let nodes: Vec<TreeNode> = Vec.with_capacity(g.xs.len())
+    for r in g.rings {
+        if r.count == 1 && include_points { nodes.push(leaf(r.envelope, 2 * r.first)) }
+        for j in r.first + 1..r.first + r.count {
+            nodes.push(leaf(chain_envelope(point_at(g, j - 1), point_at(g, j)), 2 * (j - 1) + 1))
+        }
+    }
+    packed(move nodes, g.rings.len() >= MANY_PARTS)
+}
+
+priv fn search_distance(p: Point, b: Geom, tree: Tree, n: u64, moderate: bool, mut best: f64) {
+    let node = tree.nodes[n]
+    if node.is_leaf {
+        let i = node.first / 2
+        best = least(best, vertex_distance(p, point_at(b, i), point_at(b, i + node.first % 2), moderate))
+        return
+    }
+    // Visit the closest box first so the new bound can exclude its siblings.
+    let first = node.first
+    let gap = box_gap(p, tree.nodes[first].envelope)
+    for k in node.first + 1..node.end {
+        let d = box_gap(p, tree.nodes[k].envelope)
+        if d < gap { first = k; gap = d }
+    }
+    if gap > best { return }
+    search_distance(p, b, tree, first, moderate, mut best)
+    for k in node.first..node.end {
+        if k != first && box_gap(p, tree.nodes[k].envelope) <= best {
+            search_distance(p, b, tree, k, moderate, mut best)
+        }
+    }
+}
+
 priv fn nearest_vertex_to_edge(a: Geom, b: Geom, include_points: bool, mut best: f64) {
     let moderate = a.is_moderate && b.is_moderate
+    if a.xs.len() >= NODE_SIZE && b.xs.len() >= MANY_PARTS {
+        let tree = distance_tree(b, include_points)
+        if tree.nodes.is_empty() { return }
+        for i in 0..a.xs.len() {
+            search_distance(point_at(a, i), b, tree, tree.nodes.len() - 1, moderate, mut best)
+        }
+        return
+    }
     for r in b.rings {
         if r.count == 0 || (r.count == 1 && !include_points) { continue }
         for i in 0..a.xs.len() {
             let p = point_at(a, i)
+            if box_gap(p, r.envelope) > best { continue }
             let start = point_at(b, r.first)
-            if r.count == 1 {
-                best = least(best, span(p, start))
-                continue
-            }
+            if r.count == 1 { best = least(best, span(p, start)) }
             for j in r.first + 1..r.first + r.count {
                 let end = point_at(b, j)
-                if same(start, end) {
-                    best = least(best, span(p, start))
-                } else {
-                    let d = if moderate { segment_distance(p, start, end) } else { 0.0 }
-                    let scale = greatest((p.x - start.x).abs(), (p.y - start.y).abs())
-                    best = least(best, if d > 1e-6 * scale { d } else { projected_distance(p, start, end) })
-                }
+                best = least(best, vertex_distance(p, start, end, moderate))
                 start = end
             }
         }
     }
 }
+
 
 /// Minimum planar distance. None if either geometry is empty.
 pub fn Geom.distance(a: Geom, b: Geom) -> Option<f64> fails { RelateError } {

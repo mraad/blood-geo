@@ -1,0 +1,24 @@
+namespace geo
+
+priv fn long_path(y: f64) -> Geom fails { Error } {
+    let b = Builder.new()
+    b.begin(.Line)?
+    b.ring()?
+    for i in 0..1025u64 { b.vertex(i.to_f64(), y + (i % 2).to_f64())? }
+    b.end()?
+    Builder.finish(move b)?
+}
+
+test "indexed distance finds a late nearest segment and sorted multipoints" {
+    let line = long_path(0.0)?
+    let b = Builder.new()
+    b.begin(.MultiPoint)?
+    for i in 0..101u64 {
+        let x = ((i * 37) % 101).to_f64()
+        add(mut b, .Point, [[900.0 + x, 3.0 + (x - 81.0).abs()]])?
+    }
+    b.end()?
+    let points = Builder.finish(move b)?
+    assert line.distance(points)? == .Some(2.0) && points.distance(line)? == .Some(2.0)
+    assert line.distance(long_path(4.0)?)? == .Some(std.f64.hypot(1.0, 3.0))
+}

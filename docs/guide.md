@@ -161,8 +161,13 @@ preserve small differences at large coordinates. Lengths use a scaled hypotenuse
 Results round to `f64` and can overflow to infinity or underflow to zero. Use `intersects` for a topological decision.
 
 Area, length, perimeter and centroid take linear passes over the geometry. Distance checks `intersects` first
-and propagates any relation error. For disjoint inputs it compares vertices with the other shape's points and
-segments in both directions. This can take quadratic time. Bound input sizes before measuring large pairs.
+and propagates any relation error. For disjoint shapes, it looks for the nearest point or segment in both
+directions. For example, `road.distance(park)?` can find the shortest gap halfway along a road segment.
+
+With at least 10 query vertices and 64 target vertices, the search builds a temporary packed tree of
+segment and point boxes. It visits the nearest box first and skips boxes farther away than the best gap.
+Small inputs use a direct scan. The index uses linear extra space. Overlapping boxes can still require
+quadratic time. Bound input sizes before measuring large pairs.
 
 Run `blood test geo smoke` with GEOS installed to check the fixed examples and the GEOS comparisons.
 
