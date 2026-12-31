@@ -88,6 +88,9 @@ examples/run.sh                 # builds the examples and checks their output
 ~/.local/blood/blood test geo   # the unit tests
 ```
 
+Version **0.5.8** checks local area and centroid estimates against rounding boundaries.
+See the [accuracy argument and examples](docs/moments.md).
+
 Version **0.5.7** reduces the products needed for single-shell area and centroid.
 See the [accuracy checks and timings](results/zones/moments.md) for the comparison with 0.5.6.
 

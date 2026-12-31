@@ -37,3 +37,10 @@ Keep finite-input results exact where required. Check against the integer refere
 - [x] Adaptive polygon centroid with exact fallback and unchanged lower-dimensional rules.
 - [x] Convex hull sorting, allocation and exact turn performance.
 - [x] Compare real map workloads on macOS and Linux ARM64, including GEOS and BloodGeo.
+
+## geo 0.5.8
+
+- [x] Translate compact rings only when the coordinate differences are exact.
+- [x] Bound accumulated errors and decline ambiguous area estimates.
+- [x] Check centroid division by its exact residual before accepting either coordinate.
+- [ ] Accumulate holes and multiple shells independently with per-ring fallback.

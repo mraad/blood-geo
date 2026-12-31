@@ -149,9 +149,97 @@ priv fn integer_sum(s: Expansion, degree: u64) -> std.bigint.BigInt {
     big(s.hi, unit).add(big(s.mid, unit)).add(big(s.lo, unit)).add(big(s.tail, unit))
 }
 
+// Only translate when Sterbenz guarantees exact differences for the entire axis.
+priv fn local_origin(first: f64, low: f64, high: f64) -> f64 {
+    if low >= 0.5 * high || high <= 0.5 * low { first } else { 0.0 }
+}
+
+// Compare against the narrower half spacing, including at powers of two.
+priv fn certified(v: Dd, error: f64) -> bool {
+    let a = v.hi.abs()
+    if a < 1e-150 || a > 1e150 { return false }
+    let gap = a - std.f64.from_bits(a.to_bits() - 1)
+    v.lo.abs() + error < gap * 0.5
+}
+
+@inline
+priv fn compensated(mut s: Dd, p: Dd) {
+    let e = two_sum(mut s.hi, p.hi)
+    s.lo += e + p.lo
+}
+
+// The leading product is exact as a pair. Only the small corrections round.
+@inline
+priv fn weighted(a: Dd, b: Dd) -> Dd {
+    let p = dd_mul(dd(a.hi), dd(b.hi))
+    p.lo += a.lo * b.hi + a.hi * b.lo
+    p
+}
+
+priv struct Estimate { priv origin: Point, priv w: Dd, priv x: Dd, priv y: Dd, priv bound: f64, priv span: Point }
+
+priv fn estimate(g: Geom, center: bool) -> Option<Estimate> {
+    if !g.is_moderate || g.elems.len() != 1 || g.elems[0].kind != .Polygon || g.rings.len() != 1 { return .None }
+    let n = g.xs.len()
+    if n < 4 || n > 16384 { return .None }
+    let box = g.rings[0].envelope
+    let ox = local_origin(g.xs[0], box.x0, box.x1)
+    let oy = local_origin(g.ys[0], box.y0, box.y1)
+    if ox == 0.0 || oy == 0.0 { return .None }
+    let dx = box.x1 - box.x0
+    let dy = box.y1 - box.y0
+    let count = n.to_f64()
+    // See docs/moments.md for the n³ bound on the discarded correction terms.
+    let bound = 2e-30 * count * count * count * dx * dy
+    let s = Estimate { origin: Point { x: ox, y: oy }, w: dd(0.0), x: dd(0.0), y: dd(0.0), bound, span: Point { x: dx, y: dy } }
+    if !center {
+        for i in 1..n - 1 {
+            let x = g.xs[i] - ox
+            let y = g.ys[i + 1] - g.ys[i - 1]
+            compensated(mut s.w, dd_mul(dd(x), dd(y)))
+        }
+        return .Some(s)
+    }
+    let x = g.xs[1] - ox
+    let y = g.ys[1] - oy
+    for i in 2..n - 1 {
+        let u = g.xs[i] - ox
+        let v = g.ys[i] - oy
+        let l = dd_mul(dd(x), dd(v))
+        let r = dd_mul(dd(y), dd(u))
+        let cross = split_sum(l.hi, -r.hi)
+        cross.lo += l.lo - r.lo
+        compensated(mut s.w, cross)
+        compensated(mut s.x, weighted(split_sum(x, u), cross))
+        compensated(mut s.y, weighted(split_sum(y, v), cross))
+        x = u
+        y = v
+    }
+    .Some(s)
+}
+
+priv fn local_coordinate(num: Dd, weight: Dd, origin: f64, span: f64, bound: f64) -> Option<f64> {
+    let q = origin + (num.hi + num.lo) / (3.0 * weight.hi)
+    if !is_moderate(q) { return .None }
+    let shift = origin - q
+    if !is_exact_difference(origin, q, shift) { return .None }
+    // Check the proposed global coordinate by forming N + 3*(origin-q)*W exactly.
+    let r = Expansion { hi: num.hi, mid: num.lo, lo: 0.0, tail: 0.0 }
+    for _ in 0..3u64 { if !moment(mut r, shift, weight) { return .None } }
+    let lead = split_sum(r.hi, r.mid)
+    let residual = lead.hi.abs() + lead.lo.abs() + r.lo.abs() + r.tail.abs()
+    // The caller requires |W.hi| > 1024 bounds, so 3*|true W| exceeds 2.99*|W.hi|.
+    let error = (residual + bound * (span + 3.0 * shift.abs())) / (2.99 * weight.hi.abs())
+    if certified(dd(q), error) { .Some(q) } else { .None }
+}
+
 /// Sum of polygon areas in square coordinate units.
 pub fn Geom.area(g: Geom) -> f64 fails { RelateError } {
     if !g.is_finite { fail .NonFinite }
+    if estimate(g, false) is .Some(t) {
+        let w = split_sum(t.w.hi, t.w.lo)
+        if certified(w, t.bound) { return w.hi.abs() * 0.5 }
+    }
     if expanded(g, false) is .Some(s) {
         if s.w.mid == 0.0 && s.w.lo == 0.0 && s.w.tail == 0.0 { return s.w.hi.abs() * 0.5 }
         return coordinate(integer_sum(s.w, 2).abs(), std.bigint.BigInt.one(), -513)?
@@ -216,6 +304,12 @@ pub fn Geom.centroid(g: Geom) -> Option<Point> fails { RelateError } {
     if !g.is_finite { fail .NonFinite }
     if g.xs.is_empty() { return .None }
     if g.xs.len() == 1 { return .Some(point_at(g, 0)) }
+    if estimate(g, true) is .Some(t) {
+        let w = split_sum(t.w.hi, t.w.lo)
+        if w.hi.abs() > 1024.0 * t.bound &&
+            local_coordinate(t.x, w, t.origin.x, t.span.x, t.bound) is .Some(x) &&
+            local_coordinate(t.y, w, t.origin.y, t.span.y, t.bound) is .Some(y) { return .Some(Point { x, y }) }
+    }
     let fast = expanded(g, true)
     if fast is .Some(s) {
         let w = integer_sum(s.w, 2)

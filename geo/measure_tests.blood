@@ -150,3 +150,42 @@ test "regrouped products preserve every bit through cancellation and expansion o
     }
     assert retries > 0 && retries < 120
 }
+
+test "local measurements certify translated rings and reject unsafe differences and ties" {
+    let g = shape(.Polygon, [box_ring(-121.0, 30.0, -120.0, 31.0)])?
+    let .Some(t) = estimate(g, true) else { assert false; return }
+    let w = split_sum(t.w.hi, t.w.lo)
+    assert local_coordinate(t.x, w, t.origin.x, t.span.x, t.bound) == .Some(-120.5)
+    assert g.area()? == 1.0
+    assert estimate(shape(.Polygon, [box_ring(1.0, 1.0, 3.0, 2.0)])?, false) is .None
+    let next = std.f64.from_bits(1.0f64.to_bits() + 1)
+    let thin = shape(.Polygon, [box_ring(1.0, 2.0, next, 3.0)])?
+    let .Some(a) = estimate(thin, true) else { assert false; return }
+    assert local_coordinate(a.x, split_sum(a.w.hi, a.w.lo), a.origin.x, a.span.x, a.bound) is .None
+    let .Some(c) = thin.centroid()? else { assert false; return }
+    assert c.x == 1.0 && c.y == 2.5
+    assert !certified(dd(1.0), (1.0 - std.f64.from_bits(1.0f64.to_bits() - 1)) * 0.5)
+}
+
+test "local estimates agree with integer moments at small and large scales" {
+    let seed: u64 = 58001
+    for scale in [1e-45f64, 1.0, 1e45] {
+        for i in 0..48u64 {
+            let xy: Vec<f64> = [-scale, scale]
+            for _ in 0..i + 2 {
+                seed = seed * 48271 % 2147483647
+                xy.push(-scale * (1.0 + seed.to_f64() / 2147483647.0))
+                seed = seed * 48271 % 2147483647
+                xy.push(scale * (1.0 + seed.to_f64() / 2147483647.0))
+            }
+            xy.push(-scale)
+            xy.push(scale)
+            let g = shape(.Polygon, [move xy])?
+            let unit = measure_unit(g)
+            let m = polygon_moments(g, unit, true)
+            assert g.area()? == coordinate(m.w, std.bigint.BigInt.one(), 2 * (unit.to_i64() - 1075) - 1)?
+            let .Some(c) = g.centroid()? else { assert false; return }
+            assert same(c, center_of(m, 3, unit)?)
+        }
+    }
+}
