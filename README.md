@@ -8,7 +8,7 @@ The judge is exact arithmetic: for valid shapes `blood-geo` gives exact predicat
 **[Open the interactive explainer](https://claude.ai/artifact/7co4k6iGbKkXq95zqMmhhA)**: choose a shape and see how it relates to the park, move a ray through a
 polygon, and compare the times on four processors. The same page is in this repository as [`docs/index.html`](docs/index.html).
 
-> **This is an experiment.** Don't use it in a product. Blood is pre-alpha, and the library works with version 0.0.28.
+> **This is an experiment.** Don't use it in a product. Blood is pre-alpha, and the library works with version 0.0.30.
 
 **Contents:** [What it does](#what-it-does) · [Results](#results) · [Start](#start) · [Project layout](#project-layout) · [Run the comparisons](#run-the-comparisons) · [Limits](#limits) · [Documentation](#documentation) · [License](#license)
 
@@ -86,7 +86,7 @@ Time for one pair of shapes with 100 vertices on the M4 Max, one thread, in µs:
 
 ## Start
 
-You need Blood 0.0.28 in `~/.local/blood` and Clang 16 or later. The library and the examples don't need GEOS.
+You need Blood 0.0.30 in `~/.local/blood` and Clang 16 or later. The library and the examples don't need GEOS.
 
 ```sh
 git clone https://github.com/mraad/blood-geo.git
@@ -94,6 +94,8 @@ cd blood-geo
 examples/run.sh                 # builds the examples and checks their output
 ~/.local/blood/blood test geo   # the unit tests
 ```
+
+Version **0.5.10** updates the compiler to Blood 0.0.30. See the [macOS and Linux checks](results/blood-0.0.30.md).
 
 Version **0.5.9** computes two polygon edges at a time and checks the rounding of each
 centroid coordinate. See the [algorithm](docs/moments.md) and [measurements](results/zones/centroid.md).
