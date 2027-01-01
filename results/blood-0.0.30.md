@@ -10,7 +10,7 @@
 | Damaged WKB records | 5,000,000 | 5,000,000 |
 | Predicate pairs judged exactly | 30,918 | 30,893 |
 | Shapes checked for validity with exact arithmetic | 90,028 | 89,999 |
-| Repairs checked | RE30,918 | 72,355 |
+| Repairs checked | 33,268 | 72,355 |
 
 Both platforms passed check, lint and the examples, including the Git dependency test.
 The exact judge found no wrong predicate or validity answers. WKB and repair checks found no mismatches.
