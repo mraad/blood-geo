@@ -1,4 +1,4 @@
-# Linux with gcc 16.2, GEOS 3.15.1 and Blood 0.0.28. On x86-64 it is the reference for the parity tests. See parity/linux.sh.
+# Linux with gcc 16.2, GEOS 3.15.1 and Blood 0.0.30. On x86-64 it is the reference for the parity tests. See parity/linux.sh.
 FROM gcc:16.2.0@sha256:806a70e45f87f28a7b559d9344395639c3a4498dc917228cb1d098456c292fd9
 
 RUN apt-get update && apt-get install -y --no-install-recommends clang lld cmake python3 && rm -rf /var/lib/apt/lists/*
@@ -13,10 +13,10 @@ RUN curl -fsSLO https://download.osgeo.org/geos/geos-3.15.1.tar.bz2 \
 	&& rm -r geos-3.15.1 geos-3.15.1.tar.bz2 geos-build
 
 RUN case $(uname -m) in \
-		x86_64) name=linux-x86_64 sum=6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b ;; \
-		aarch64) name=linux-arm64 sum=657610f36a2c0b04148a651f2f1308f58ef304e11f2991a4b7e0ad2207db1bce ;; \
+		x86_64) name=linux-x86_64 sum=634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab ;; \
+		aarch64) name=linux-arm64 sum=db755c912a1de54152ba1cb7bebcc0cf7266356416df4f29e650df3bae96a387 ;; \
 	esac \
-	&& curl -fsSL -o blood.tar.gz "https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-$name.tar.gz" \
+	&& curl -fsSL -o blood.tar.gz "https://github.com/anomalyco/blood/releases/download/v0.0.30/blood-0.0.30-$name.tar.gz" \
 	&& echo "$sum  blood.tar.gz" | sha256sum -c && mkdir /opt/blood && tar xzf blood.tar.gz -C /opt/blood && rm blood.tar.gz
 
 # HOME: the user of "docker run -u" has no home directory.

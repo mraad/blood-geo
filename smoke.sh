@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: ./smoke.sh   Runs the feasibility checks A to F, in about 75 seconds. TIMES=0 leaves out C, D and E: 10 seconds.
-# Needs Blood 0.0.28, GEOS 3.15.1, and ../zenc-geo and ../rattle-geo (read only).
+# Needs Blood 0.0.30, GEOS 3.15.1, and ../zenc-geo and ../rattle-geo (read only).
 # CASES sets the number of parity cases (default 10000000), SEED their seed.
 set -euo pipefail
 cd "$(dirname "$0")"

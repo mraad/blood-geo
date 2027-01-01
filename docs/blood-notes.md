@@ -1,6 +1,6 @@
 # Notes on Blood
 
-Written with version 0.0.25. The project now uses 0.0.28, and these points weren't all tested again there.
+Written with version 0.0.25. The project now uses 0.0.30, and these points weren't all tested again there.
 
 Reported to the Blood project as feature requests:
 [#10846](https://github.com/anomalyco/blood/issues/10846) (lint for `x += f(mut x)`),
