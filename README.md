@@ -49,6 +49,8 @@ repair can return a different geometry type. See the
 It reads and writes 2D WKB in either byte order, including empty and invalid shapes. Predicates are exact on valid shapes. Planar measurements round to `f64`. Invalid shapes have no exact answer: `geo`
 uses the method of JTS and GEOS. If the answer needs a NaN or an infinity, the call fails with `RelateError`.
 
+[How I checked Blood’s geometry predicates against GEOS](https://thunderheadxpler.blogspot.com/2026/12/geometry-in-blood-with-geos-as-judge.html) · [Using the library to find time zones](https://thunderheadxpler.blogspot.com/2026/12/finding-time-zone-of-million-points-in.html)
+
 ## Results
 
 <p align="center"><img src="docs/images/speed.png" width="720" alt="Dot chart of the time of Blood divided by the time of GEOS for 13 workloads and 4 sizes on an Apple M4 Max. All dots are at or left of the line of GEOS"></p>
